@@ -1,4 +1,4 @@
-# VRC2BeatSaber
+# BeatSaberAvatarVRC->BeatSaber 1.40.8
 
 **Unity Exporter Plugin + Beat Saber 1.40.8 Mod** to bring VRChat-optimized avatars (furry & humanoid, full-body VRChat PhysBones, Poiyomi / lilToon / Standard shaders, AudioLink, and Mic LipSync) directly into **Beat Saber 1.40.8** — with high VR FPS and **zero Full-Body Tracking required**.
 
@@ -28,23 +28,46 @@
 
 ---
 
+## Dependencies & Compatibility
+
+### Required Beat Saber 1.40.8 Dependencies
+| Dependency | Version | Purpose |
+|---|---|---|
+| **Beat Saber** | `1.40.8` (Unity `2022.3.22f1`) | Target game runtime |
+| **[BSIPA](https://github.com/bsmg/BeatSaber-IPA-Reloaded)** | `^4.3.0` | Mod loader, logging, and JSON config generation |
+| **[SiraUtil](https://github.com/Auros/SiraUtil)** | `^3.1.0` | Zenject installers & Beat Saber runtime hooks |
+| **[BeatSaberMarkupLanguage (BSML)](https://github.com/monkeymanboy/BeatSaberMarkupLanguage)** | `^1.11.0` | 4-tab mod menu, `GameplaySetup` tab, and `MenuButtons` |
+| **Newtonsoft.Json** | Bundled with Beat Saber / BSIPA | `.vrcbs` manifest JSON serialization |
+
+### Optional Beat Saber Mod Integrations *(zero hard dependency)*
+| Mod | Integration |
+|---|---|
+| **[Camera2](https://github.com/kinsi55/BeatSaber_Camera2)** *(recommended)* | Renders full avatar (with head/visor/LipSync) in 3rd-person cameras while VR HMD stays headless |
+| **[CustomAvatars](https://github.com/nicoco007/BeatSaberCustomAvatars)** | Bidirectional auto-disable/restore bridge via runtime reflection |
+| **[AssetBundleLoadingTools](https://github.com/legoandmars/AssetBundleLoadingTools)** | Optional runtime fallback shader repair via reflection |
+
+### Unity Exporter & Ecosystem Compatibility *(no SDK DLL required)*
+| Tool / Ecosystem | Role |
+|---|---|
+| **Unity `2022.3.22f1`** *(recommended)* | Native AssetBundle compatibility with Beat Saber `1.40.8` & VRChat SDK3 |
+| **.NET SDK / `.NET Framework 4.7.2` (`net472`)** | Building `VRC2BeatSaber.dll` |
+| **VRChat SDK3 (`VRCPhysBone`, `VRCPhysBoneCollider`, `VRCParentConstraint`)** | Supported both live and via standalone YAML recovery without installing VRCSDK |
+| **Poiyomi Toon/Pro, lilToon, MToon, UTS2, Standard** | Material & emission conversion to `VRCBS/BeatSaberToon` |
+| **AudioLink (4-band reactivity concept)** | Inspired by VRChat's AudioLink 4-band architecture (Bass / LowMid / HighMid / Treble), implemented natively with zero hard dependency on `AudioLink.dll` |
+
+---
+
 ## Installation
 
 ### 1. Unity Exporter Plugin (Unity 2022.3.22f1)
-> **Recommended:** Use **Unity 2022.3.22f1** (matches both Beat Saber 1.40.8 and VRChat SDK3).
-
-1. Open your avatar project in Unity.
+1. Open your avatar project in Unity `2022.3.22f1`.
 2. Go to **`Window` → `Package Manager`**.
 3. Click **`+`** (top-left) → **`Add package from disk...`**.
 4. Select `UnityPlugin/com.vrc2beatsaber.exporter/package.json`.
 5. Open **`Tools` → `VRC to Beat Saber Optimizer`**, drag your avatar root, click **Analyser**, review PhysBones & Shaders, and export your `.vrcbs` bundle to `<Beat Saber>\VrcAvatars\`.
 
 ### 2. Beat Saber 1.40.8 Mod
-1. Install prerequisites in your Beat Saber **1.40.8** instance (e.g., via BSManager):
-   - **BSIPA** (`>= 4.3.0`)
-   - **SiraUtil** (`>= 3.1.0`)
-   - **BeatSaberMarkupLanguage (BSML)** (`>= 1.11.0`)
-   - *(Optional recommended: **Camera2**, **AssetBundleLoadingTools**)*
+1. Install **BSIPA**, **SiraUtil**, and **BSML** in your Beat Saber **1.40.8** instance (e.g., via BSManager).
 2. Copy `VRC2BeatSaber.dll` into `<Beat Saber>\Plugins\`.
 3. Place exported `.vrcbs` files into `<Beat Saber>\VrcAvatars\`.
 4. Launch Beat Saber and open **`VRC Avatar`** in the left **Mods** menu.
@@ -72,6 +95,14 @@ powershell -ExecutionPolicy Bypass -File ".\scripts\deploy-mod.ps1"
 - `UnityPlugin/com.vrc2beatsaber.exporter/` — Unity 2022.3 UPM exporter package (`Editor/`, `Runtime/`, `Shaders/`).
 - `specs/` — Living Spec-Driven Development specifications (`CONSTITUTION.md`, `ARCHITECTURE.md`, `capabilities/`).
 - `scripts/` — PowerShell build, verification, regression test, deployment, and log inspection scripts.
+
+---
+
+## Credits & AI Disclosure
+
+- **Project Direction, Concept, Design & VR Testing:** **Vortex (`Vortex85190`)**
+- **AI-Assisted Development:** This project (C# mod architecture, Unity Editor exporter & YAML parser, VR IK & PhysBones runtime engine, `VRCBS/BeatSaberToon` HLSL shaders, AudioLink reactivity, BSML UI, living SDD specifications, and automated test suite) was developed and iterated with **Google Antigravity** (powered by **Gemini / Google DeepMind**).
+- **Community & Ecosystem Credits:** Thanks to the Beat Saber Modding Group (**BSMG** — BSIPA, SiraUtil, BSML, Camera2, CustomAvatars, AssetBundleLoadingTools), **VRChat** (PhysBones & Viseme conventions), **AudioLink**, and **Poiyomi** / **lilToon** shader communities whose ecosystems inspired this compatibility bridge.
 
 ---
 
