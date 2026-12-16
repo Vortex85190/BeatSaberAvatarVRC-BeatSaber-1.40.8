@@ -55,13 +55,20 @@
 | **Unity / Build** | **Unity `2022.3.22f1`** & **`.NET SDK (net472)`** | Exporting `.vrcbs` bundles & building `VRC2BeatSaber.dll` |
 | **Ecosystem** | **VRChat SDK3 / PhysBones, Poiyomi, lilToon, AudioLink** | Supported via standalone converters (no SDK DLL required) |
 
-### Quick Install & Build
-1. **Unity (`2022.3.22f1`)**: `Window` → `Package Manager` → `+` → `Add package from disk...` → select `UnityPlugin/com.vrc2beatsaber.exporter/package.json` → open `Tools` → `VRC to Beat Saber Optimizer` → export `.vrcbs` into `<Beat Saber>\VrcAvatars\`.
-2. **Beat Saber `1.40.8`**: Install BSIPA, SiraUtil, BSML → copy `VRC2BeatSaber.dll` into `<Beat Saber>\Plugins\` → place `.vrcbs` files into `<Beat Saber>\VrcAvatars\` → open **`VRC Avatar`** in the left **Mods** menu.
-3. **Build & Test**:
+### Quick Install (Precompiled — BSManager Drag & Drop)
+1. **Beat Saber `1.40.8` Mod**:
+   - Install **BSIPA**, **SiraUtil**, and **BSML** in BSManager.
+   - Download **`VRC2BeatSaber-1.1.0-bs1.40.8.zip`** from [**Releases (Latest)**](https://github.com/Vortex85190/BeatSaberAvatarVRC-BeatSaber-1.40.8/releases/latest).
+   - **Drag & drop the `.zip` directly onto BSManager** *(or extract it into your Beat Saber folder — it automatically places `VRC2BeatSaber.dll` inside `Plugins/`)*!
+   - Place your `.vrcbs` avatars in `<Beat Saber>\VrcAvatars\` and open **`VRC Avatar`** in the left **Mods** menu.
+2. **Unity Exporter (`2022.3.22f1`)**:
+   - Download & unzip **`VRC2BeatSaber-UnityExporter-1.1.0.zip`** from [**Releases**](https://github.com/Vortex85190/BeatSaberAvatarVRC-BeatSaber-1.40.8/releases/latest).
+   - In Unity: `Window` → `Package Manager` → `+` → `Add package from disk...` → select `com.vrc2beatsaber.exporter/package.json` → open `Tools` → `VRC to Beat Saber Optimizer` → export `.vrcbs` into `<Beat Saber>\VrcAvatars\`.
+3. **Build from Source (Optional)**:
 ```powershell
 dotnet build "BeatSaberMod\VRC2BeatSaber\VRC2BeatSaber.csproj" -c Release -p:BeatSaberDir="C:\Path\To\Beat Saber"
 powershell -ExecutionPolicy Bypass -File ".\scripts\verify-all.ps1"
+powershell -ExecutionPolicy Bypass -File ".\scripts\package-release.ps1"
 ```
 
 ### Credits & AI Disclosure
@@ -101,9 +108,15 @@ powershell -ExecutionPolicy Bypass -File ".\scripts\verify-all.ps1"
 - **Optionnelles (zéro dépendance dure) :** **[Camera2](https://github.com/kinsi55/BeatSaber_Camera2)** (recommandé), **[CustomAvatars](https://github.com/nicoco007/BeatSaberCustomAvatars)**, **[AssetBundleLoadingTools](https://github.com/legoandmars/AssetBundleLoadingTools)**.
 - **Export / Build :** **Unity `2022.3.22f1`**, **.NET SDK (`net472`)**, compatibilité **VRChat SDK3 / PhysBones**, **Poiyomi / lilToon / MToon / UTS2**, **AudioLink** (aucune DLL SDK requise).
 
-### Installation rapide
-1. **Unity (`2022.3.22f1`)** : `Window` → `Package Manager` → `+` → `Add package from disk...` → `UnityPlugin/com.vrc2beatsaber.exporter/package.json` → `Tools` → `VRC to Beat Saber Optimizer` → exporter `.vrcbs` dans `<Beat Saber>\VrcAvatars\`.
-2. **Beat Saber `1.40.8`** : installer BSIPA, SiraUtil et BSML → copier `VRC2BeatSaber.dll` dans `<Beat Saber>\Plugins\` → placer tes `.vrcbs` dans `<Beat Saber>\VrcAvatars\` → ouvrir **`VRC Avatar`** dans le menu **Mods**.
+### Installation rapide (Précompilé — Glisser-déposer sur BSManager)
+1. **Mod Beat Saber `1.40.8`** :
+   - Installe **BSIPA**, **SiraUtil** et **BSML** dans BSManager.
+   - Télécharge **`VRC2BeatSaber-1.1.0-bs1.40.8.zip`** dans [**Releases (Dernière version)**](https://github.com/Vortex85190/BeatSaberAvatarVRC-BeatSaber-1.40.8/releases/latest).
+   - **Glisse-dépose directement le `.zip` sur BSManager** *(ou décompresse-le à la racine de Beat Saber : il installe automatiquement `VRC2BeatSaber.dll` dans `Plugins/`)* !
+   - Place tes avatars `.vrcbs` dans `<Beat Saber>\VrcAvatars\` puis ouvre **`VRC Avatar`** dans le menu **Mods**.
+2. **Plugin Unity (`2022.3.22f1`)** :
+   - Télécharge et décompresse **`VRC2BeatSaber-UnityExporter-1.1.0.zip`** depuis [**Releases**](https://github.com/Vortex85190/BeatSaberAvatarVRC-BeatSaber-1.40.8/releases/latest).
+   - Dans Unity : `Window` → `Package Manager` → `+` → `Add package from disk...` → `com.vrc2beatsaber.exporter/package.json` → `Tools` → `VRC to Beat Saber Optimizer` → exporte `.vrcbs` dans `<Beat Saber>\VrcAvatars\`.
 
 ### Crédits & Transparence IA
 - **Direction, concept, design & tests VR :** **Vortex (`Vortex85190`)**
@@ -139,9 +152,9 @@ powershell -ExecutionPolicy Bypass -File ".\scripts\verify-all.ps1"
 - **任意（ハード依存なし）：** **[Camera2](https://github.com/kinsi55/BeatSaber_Camera2)**（推奨）、**[CustomAvatars](https://github.com/nicoco007/BeatSaberCustomAvatars)**、**[AssetBundleLoadingTools](https://github.com/legoandmars/AssetBundleLoadingTools)**。
 - **ビルド・出力：** Unity `2022.3.22f1`、.NET SDK (`net472`)。
 
-### インストール
-1. **Unity**: `Window` → `Package Manager` → `+` → `Add package from disk...` → `UnityPlugin/com.vrc2beatsaber.exporter/package.json` → `Tools` → `VRC to Beat Saber Optimizer` から `<Beat Saber>\VrcAvatars\` に `.vrcbs` を出力。
-2. **Beat Saber `1.40.8`**: BSIPA / SiraUtil / BSML を導入し、`VRC2BeatSaber.dll` を `<Beat Saber>\Plugins\` に配置 → 左メニュー **Mods → VRC Avatar** を開く。
+### インストール (ビルド済み — BSManager ドラッグ＆ドロップ対応)
+1. **Beat Saber `1.40.8`**: BSIPA / SiraUtil / BSML を導入し、[**Releases**](https://github.com/Vortex85190/BeatSaberAvatarVRC-BeatSaber-1.40.8/releases/latest) から **`VRC2BeatSaber-1.1.0-bs1.40.8.zip`** をダウンロード → **ZIP をそのまま BSManager にドラッグ＆ドロップ**（自動で `Plugins/VRC2BeatSaber.dll` に配置されます）→ 左メニュー **Mods → VRC Avatar** を開く。
+2. **Unity (`2022.3.22f1`)**: [**Releases**](https://github.com/Vortex85190/BeatSaberAvatarVRC-BeatSaber-1.40.8/releases/latest) から **`VRC2BeatSaber-UnityExporter-1.1.0.zip`** を展開 → `Window` → `Package Manager` → `+` → `Add package from disk...` → `com.vrc2beatsaber.exporter/package.json` → `Tools` → `VRC to Beat Saber Optimizer` から `<Beat Saber>\VrcAvatars\` に `.vrcbs` を出力。
 
 ### クレジット & AI 開示
 - **企画・ディレクション・VR テスト：** **Vortex (`Vortex85190`)**
@@ -170,6 +183,9 @@ powershell -ExecutionPolicy Bypass -File ".\scripts\verify-all.ps1"
 - **Optional (keine harte Abhängigkeit):** **[Camera2](https://github.com/kinsi55/BeatSaber_Camera2)**, **[CustomAvatars](https://github.com/nicoco007/BeatSaberCustomAvatars)**, **[AssetBundleLoadingTools](https://github.com/legoandmars/AssetBundleLoadingTools)**.
 - **Build / Export:** Unity `2022.3.22f1`, .NET SDK (`net472`).
 
+### Installation (Vorkompiliert — BSManager Drag & Drop)
+- Lade **`VRC2BeatSaber-1.1.0-bs1.40.8.zip`** von [**Releases**](https://github.com/Vortex85190/BeatSaberAvatarVRC-BeatSaber-1.40.8/releases/latest) herunter und **ziehe die ZIP direkt auf BSManager** (installiert `Plugins/VRC2BeatSaber.dll` automatisch). Lade für Unity **`VRC2BeatSaber-UnityExporter-1.1.0.zip`** herunter.
+
 ### Credits & KI-Hinweis
 - **Leitung, Konzept & VR-Tests:** **Vortex (`Vortex85190`)**
 - **KI-gestützte Entwicklung:** Entwickelt und iteriert mit **Google Antigravity** (**Gemini / Google DeepMind**).
@@ -197,6 +213,9 @@ powershell -ExecutionPolicy Bypass -File ".\scripts\verify-all.ps1"
 - **Opcionales (sin dependencia dura):** **[Camera2](https://github.com/kinsi55/BeatSaber_Camera2)**, **[CustomAvatars](https://github.com/nicoco007/BeatSaberCustomAvatars)**, **[AssetBundleLoadingTools](https://github.com/legoandmars/AssetBundleLoadingTools)**.
 - **Build / Export:** Unity `2022.3.22f1`, .NET SDK (`net472`).
 
+### Instalación (Precompilado — Arrastrar ZIP a BSManager)
+- Descarga **`VRC2BeatSaber-1.1.0-bs1.40.8.zip`** desde [**Releases**](https://github.com/Vortex85190/BeatSaberAvatarVRC-BeatSaber-1.40.8/releases/latest) y **arrastra el `.zip` directamente sobre BSManager** (instala `Plugins/VRC2BeatSaber.dll` automáticamente). Para Unity, descarga **`VRC2BeatSaber-UnityExporter-1.1.0.zip`**.
+
 ### Créditos y Transparencia de IA
 - **Dirección, diseño y pruebas en VR:** **Vortex (`Vortex85190`)**
 - **Desarrollo asistido por IA:** Desarrollado e iterado con **Google Antigravity** (**Gemini / Google DeepMind**).
@@ -223,6 +242,9 @@ powershell -ExecutionPolicy Bypass -File ".\scripts\verify-all.ps1"
 - **필수:** Beat Saber `1.40.8`, **[BSIPA](https://github.com/bsmg/BeatSaber-IPA-Reloaded)** (`^4.3.0`), **[SiraUtil](https://github.com/Auros/SiraUtil)** (`^3.1.0`), **[BSML](https://github.com/monkeymanboy/BeatSaberMarkupLanguage)** (`^1.11.0`), **Newtonsoft.Json**.
 - **선택 (하드 의존성 없음):** **[Camera2](https://github.com/kinsi55/BeatSaber_Camera2)**, **[CustomAvatars](https://github.com/nicoco007/BeatSaberCustomAvatars)**, **[AssetBundleLoadingTools](https://github.com/legoandmars/AssetBundleLoadingTools)**.
 - **빌드 / 내보내기:** Unity `2022.3.22f1`, .NET SDK (`net472`).
+
+### 설치 방법 (사전 빌드 — BSManager 드래그 앤 드롭)
+- [**Releases**](https://github.com/Vortex85190/BeatSaberAvatarVRC-BeatSaber-1.40.8/releases/latest)에서 **`VRC2BeatSaber-1.1.0-bs1.40.8.zip`**을 다운로드한 뒤 **ZIP 파일을 BSManager에 그대로 드래그 앤 드롭**하세요 (`Plugins/VRC2BeatSaber.dll`이 자동 설치됩니다). Unity용은 **`VRC2BeatSaber-UnityExporter-1.1.0.zip`**을 다운로드하세요.
 
 ### 크레딧 및 AI 고지
 - **기획, 디렉팅 및 VR 테스트:** **Vortex (`Vortex85190`)**

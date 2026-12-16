@@ -1,9 +1,11 @@
 # Build outputs
 bin/
 obj/
+dist/
 *.dll
 *.pdb
 *.vrcbs
+*.zip
 
 # Unity temporary / editor files
 _VRC2BS_TempBuild/
