@@ -1,5 +1,5 @@
 param(
-    [string]$Version = "1.1.0",
+    [string]$Version = "1.2.0",
     [string]$GameVersion = "1.40.8",
     [string]$OutputDir = "C:\Users\megab\VRC2BeatSaber\dist"
 )

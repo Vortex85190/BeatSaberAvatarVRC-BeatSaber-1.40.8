@@ -175,6 +175,11 @@ namespace VRC2BeatSaber.UI
             NotifyPropertyChanged(nameof(TailWagSpeed));
             NotifyPropertyChanged(nameof(TailWagAmplitude));
             NotifyPropertyChanged(nameof(TailWagVertical));
+            NotifyPropertyChanged(nameof(WingFoldOffset));
+            NotifyPropertyChanged(nameof(WingPitchOffset));
+            NotifyPropertyChanged(nameof(EnableWingFlap));
+            NotifyPropertyChanged(nameof(WingFlapSpeed));
+            NotifyPropertyChanged(nameof(WingFlapAmplitude));
             NotifyPropertyChanged(nameof(AvatarQuality));
             NotifyPropertyChanged(nameof(EnableAudioLink));
             NotifyPropertyChanged(nameof(AudioLinkIntensity));
@@ -235,6 +240,19 @@ namespace VRC2BeatSaber.UI
             cfg.TailWagSpeed = 1.2f;
             cfg.TailWagAmplitude = 16f;
             cfg.TailWagVertical = 4f;
+            cfg.Changed();
+            RefreshAllBindings();
+        }
+
+        [UIAction("ResetWings")]
+        public void ResetWings()
+        {
+            var cfg = PluginConfig.Instance;
+            cfg.WingFoldOffset = 0f;
+            cfg.WingPitchOffset = 0f;
+            cfg.EnableWingFlap = true;
+            cfg.WingFlapSpeed = 0.45f;
+            cfg.WingFlapAmplitude = 14f;
             cfg.Changed();
             RefreshAllBindings();
         }
@@ -627,6 +645,41 @@ namespace VRC2BeatSaber.UI
         {
             get => PluginConfig.Instance.TailWagVertical;
             set { PluginConfig.Instance.TailWagVertical = value; PluginConfig.Instance.Changed(); }
+        }
+
+        [UIValue("WingFoldOffset")]
+        public float WingFoldOffset
+        {
+            get => PluginConfig.Instance.WingFoldOffset;
+            set { PluginConfig.Instance.WingFoldOffset = value; PluginConfig.Instance.Changed(); }
+        }
+
+        [UIValue("WingPitchOffset")]
+        public float WingPitchOffset
+        {
+            get => PluginConfig.Instance.WingPitchOffset;
+            set { PluginConfig.Instance.WingPitchOffset = value; PluginConfig.Instance.Changed(); }
+        }
+
+        [UIValue("EnableWingFlap")]
+        public bool EnableWingFlap
+        {
+            get => PluginConfig.Instance.EnableWingFlap;
+            set { PluginConfig.Instance.EnableWingFlap = value; PluginConfig.Instance.Changed(); }
+        }
+
+        [UIValue("WingFlapSpeed")]
+        public float WingFlapSpeed
+        {
+            get => PluginConfig.Instance.WingFlapSpeed;
+            set { PluginConfig.Instance.WingFlapSpeed = value; PluginConfig.Instance.Changed(); }
+        }
+
+        [UIValue("WingFlapAmplitude")]
+        public float WingFlapAmplitude
+        {
+            get => PluginConfig.Instance.WingFlapAmplitude;
+            set { PluginConfig.Instance.WingFlapAmplitude = value; PluginConfig.Instance.Changed(); }
         }
 
         [UIValue("AvatarQuality")]

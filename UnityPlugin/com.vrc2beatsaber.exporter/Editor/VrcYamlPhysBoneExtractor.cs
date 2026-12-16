@@ -740,9 +740,10 @@ namespace VRC2BeatSaber.Editor
                 (new[] { "ear", "oreille" },         0.20f, 0.75f, 0.25f, 0.02f, 0.45f, 35f),
                 (new[] { "tail", "queue" },          0.16f, 0.65f, 0.20f, 0.08f, 0.35f, 55f),
                 (new[] { "fluff", "fur", "tuft", "mane", "cheek", "whisker" }, 0.22f, 0.70f, 0.20f, 0.03f, 0.55f, 30f),
-                (new[] { "hair", "bang", "ponytail", "braid" }, 0.18f, 0.65f, 0.15f, 0.10f, 0.40f, 45f),
-                (new[] { "wing", "aile" },           0.15f, 0.60f, 0.30f, 0.04f, 0.50f, 40f),
-                (new[] { "skirt", "ribbon", "hood", "strap", "bell", "scarf", "sidebelt", "beltjig", "forntbelt", "flagjig" }, 0.20f, 0.60f, 0.20f, 0.14f, 0.35f, 48f),
+                (new[] { "hair", "bang", "ponytail", "twintail", "braid", "ahoge", "kami" }, 0.18f, 0.65f, 0.15f, 0.10f, 0.40f, 45f),
+                (new[] { "wing", "aile", "tsubasa", "hane", "pinion" }, 0.25f, 0.58f, 0.32f, 0.03f, 0.42f, 55f),
+                (new[] { "skirt", "dress", "cape", "cloak", "coat", "ribbon", "hood", "strap", "bell", "scarf", "tie", "sidebelt", "beltjig", "forntbelt", "flagjig" }, 0.20f, 0.60f, 0.20f, 0.14f, 0.35f, 48f),
+                (new[] { "breast", "bust", "chest_jiggle" }, 0.24f, 0.70f, 0.25f, 0.04f, 0.55f, 25f),
             };
 
             var humanoidBones = new HashSet<Transform>();

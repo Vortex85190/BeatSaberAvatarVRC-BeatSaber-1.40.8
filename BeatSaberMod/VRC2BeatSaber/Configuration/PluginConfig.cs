@@ -64,6 +64,13 @@ namespace VRC2BeatSaber.Configuration
         public virtual float TailWagAmplitude { get; set; } = 16.0f;
         public virtual float TailWagVertical { get; set; } = 4.0f;
 
+        // Wings Position & Automatic Flapping (for any VRChat avatar with wings: dragon, angel, demon, fairy, cyber...)
+        public virtual float WingFoldOffset { get; set; } = 0.0f;
+        public virtual float WingPitchOffset { get; set; } = 0.0f;
+        public virtual bool EnableWingFlap { get; set; } = true;
+        public virtual float WingFlapSpeed { get; set; } = 0.45f;
+        public virtual float WingFlapAmplitude { get; set; } = 14.0f;
+
         // Visuals & AudioLink (VRCBS/BeatSaberToon runtime tweak + Beat Saber music reactivity)
         public virtual string AvatarQuality { get; set; } = "Haute"; // "Basse", "Moyenne", "Haute", "Ultra"
         public virtual bool EnableAudioLink { get; set; } = true;

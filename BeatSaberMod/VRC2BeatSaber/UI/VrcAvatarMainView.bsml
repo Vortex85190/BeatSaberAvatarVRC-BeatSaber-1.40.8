@@ -103,6 +103,17 @@
         <slider-setting text="Balancement Gauche / Droite (°)" value="TailWagAmplitude" min="0" max="45" increment="1" apply-on-change="true" />
         <slider-setting text="Balancement Haut / Bas (°)" value="TailWagVertical" min="0" max="25" increment="1" apply-on-change="true" />
 
+        <horizontal bg="round-rect-panel" pad="2" spacing="2" pref-height="9">
+          <text text="Ailes : Position &amp; Battement" font-size="3.4" align="MidlineLeft" color="#93C5FD" />
+          <button text="Reset Ailes" on-click="ResetWings" pref-width="26" pref-height="7" />
+        </horizontal>
+
+        <slider-setting text="Ouverture Ailes (- Repliées / + Ouvertes °)" value="WingFoldOffset" min="-60" max="60" increment="2" apply-on-change="true" />
+        <slider-setting text="Hauteur Ailes (- Bas / + Haut °)" value="WingPitchOffset" min="-45" max="45" increment="2" apply-on-change="true" />
+        <toggle-setting text="Battement automatique des ailes" value="EnableWingFlap" apply-on-change="true" />
+        <slider-setting text="Vitesse battement ailes (cycles/s)" value="WingFlapSpeed" min="0.1" max="3.0" increment="0.05" apply-on-change="true" />
+        <slider-setting text="Amplitude battement ailes (°)" value="WingFlapAmplitude" min="0" max="45" increment="1" apply-on-change="true" />
+
         <dropdown-list-setting text="Qualité Avatar &amp; Miroir" value="AvatarQuality" choices="QualityPresets" apply-on-change="true" />
         <toggle-setting text="AudioLink (réactif à la musique des maps)" value="EnableAudioLink" apply-on-change="true" />
         <slider-setting text="Intensité AudioLink" value="AudioLinkIntensity" min="0" max="2.5" increment="0.1" apply-on-change="true" />

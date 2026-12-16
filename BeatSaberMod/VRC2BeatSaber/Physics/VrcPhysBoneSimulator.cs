@@ -41,6 +41,7 @@ namespace VRC2BeatSaber.Physics
             public Quaternion limitFrameLocal; // Precomputed limit frame (local +Y aligned with restBoneDirLocal * limitRotation)
             public Vector3 localYawAxis;     // Avatar Up axis expressed in bone local space
             public Vector3 localPitchAxis;   // Avatar Right axis expressed in bone local space
+            public Vector3 localRollAxis;    // Avatar Forward axis expressed in bone local space
             public float boneLength;
 
             // Pre-evaluated per-node VRChat curve parameters (0-GC & fast in StepSimulation)
@@ -63,6 +64,8 @@ namespace VRC2BeatSaber.Physics
         {
             public VrcBsPhysBoneData config;
             public bool isTail;
+            public int wingSide; // 0 = not a wing, -1 = Left wing, +1 = Right wing
+            public int maxDepth;
             public List<BoneNode> nodes = new List<BoneNode>();
             public List<RuntimeCollider> colliders = new List<RuntimeCollider>();
         }
@@ -71,6 +74,7 @@ namespace VRC2BeatSaber.Physics
         private readonly List<RuntimeChain> _chains = new List<RuntimeChain>();
         private bool _isBuilt;
         private float _wagPhase;
+        private float _wingPhase;
         private float _stepAccum;
         private float _minStepInterval; // 0 = native VR Hz (Haute/Ultra), 1/60 (Moyenne), 1/45 (Basse)
 
@@ -88,6 +92,7 @@ namespace VRC2BeatSaber.Physics
         public int ActiveChainCount => _chains.Count;
         public int ActiveBoneCount { get; private set; }
         public bool HasTailChain { get; private set; }
+        public bool HasWingChains { get; private set; }
 
         public void Initialize(VrcBsAvatarManifest manifest)
         {
@@ -95,6 +100,7 @@ namespace VRC2BeatSaber.Physics
             _chains.Clear();
             ActiveBoneCount = 0;
             HasTailChain = false;
+            HasWingChains = false;
             _isBuilt = false;
 
             // 1. Resolve all colliders
@@ -153,7 +159,9 @@ namespace VRC2BeatSaber.Physics
                 }
 
                 bool isTail = IsTailName(pb.name) || IsTailName(pb.rootTransformPath) || IsTailName(rootTr.name);
-                var chain = new RuntimeChain { config = pb, isTail = isTail };
+                bool isWing = !isTail && (IsWingBoneName(pb.name) || IsWingBoneName(pb.rootTransformPath) || IsWingBoneName(rootTr.name));
+                int wingSide = isWing ? DetermineWingSide(rootTr, pb.name + " " + rootTr.name) : 0;
+                var chain = new RuntimeChain { config = pb, isTail = isTail, wingSide = wingSide };
 
                 if (pb.colliderIndices != null)
                 {
@@ -172,38 +180,62 @@ namespace VRC2BeatSaber.Physics
                     _chains.Add(chain);
                     ActiveBoneCount += chain.nodes.Count;
                     if (isTail) HasTailChain = true;
+                    if (wingSide != 0) HasWingChains = true;
                     foreach (var n in chain.nodes) coveredTransforms.Add(n.transform);
                 }
             }
 
-            // 3. Runtime Furry Physics Fallback:
-            //    If the bundle didn't export a tail (or ears / cheekfluff) PhysBone chain yet,
-            //    auto-discover them directly on the skeleton so tail controls, wagging, and furry physics ALWAYS work!
-            DiscoverFallbackFurryChains(coveredTransforms, allPhysBoneRoots);
+            // 3. Universal Runtime VRChat Physics Fallback:
+            //    Auto-discovers uncovered Wings, Tail, Ears, CheekFluff, and Clothing Straps/Belts
+            //    so any VRChat avatar (humanoid, anime, furry, dragon, angel/demon) works cleanly out of the box!
+            DiscoverFallbackUniversalChains(coveredTransforms, allPhysBoneRoots);
 
             _isBuilt = _chains.Count > 0;
         }
 
-        private void DiscoverFallbackFurryChains(HashSet<Transform> covered, HashSet<Transform> allPhysBoneRoots)
+        private void DiscoverFallbackUniversalChains(HashSet<Transform> covered, HashSet<Transform> allPhysBoneRoots)
         {
-            var candidates = new List<(Transform root, bool isTail, VrcBsPhysBoneData cfg)>();
+            var candidates = new List<(Transform root, bool isTail, int wingSide, VrcBsPhysBoneData cfg)>();
 
-            // Scan skeleton for uncovered Tail, Ear, and CheekFluff root chains
+            // Scan skeleton for uncovered Wings, Tail, Ear, CheekFluff, and Belt/Strap root chains
             foreach (var tr in GetComponentsInChildren<Transform>(true))
             {
-                if (tr == transform || tr.childCount == 0) continue;
+                if (tr == transform) continue;
                 if (covered.Contains(tr) || allPhysBoneRoots.Contains(tr)) continue;
-                // Skip secondary/clothing armatures (only simulate main body furry bones)
+                // Skip secondary/clothing armatures (only simulate main body skeleton bones)
                 if (IsInsideSecondaryArmature(tr)) continue;
 
                 string lower = tr.name.ToLowerInvariant();
-                // Skip if parent already matches the same furry category (we want the root of the chain!)
                 string parentLower = tr.parent != null ? tr.parent.name.ToLowerInvariant() : "";
+
+                if (IsWingBoneName(lower) && !IsWingBoneName(parentLower))
+                {
+                    // Works for single-bone rigid wings (endpointPosition) AND multi-segment / feathered wings (multiChildType = 2 Average)!
+                    int side = DetermineWingSide(tr, tr.name);
+                    candidates.Add((tr, false, side, new VrcBsPhysBoneData
+                    {
+                        name = tr.name,
+                        source = "AutoWing",
+                        pull = 0.28f,
+                        spring = 0.55f,
+                        stiffness = 0.35f,
+                        gravity = 0.03f,
+                        gravityFalloff = 0.4f,
+                        immobile = 0.40f,
+                        limitType = 1,
+                        maxAngleX = 55f,
+                        radius = 0.04f,
+                        multiChildType = 2,
+                        endpointPosition = new Vec3Data(side * 0.25f, 0.05f, -0.08f)
+                    }));
+                    continue;
+                }
+
+                if (tr.childCount == 0) continue;
 
                 if (!HasTailChain && IsTailName(lower) && !IsTailName(parentLower))
                 {
-                    // Prefer the bone that actually has child tail segments (e.g. Tail Root or Tail)
-                    candidates.Add((tr, true, new VrcBsPhysBoneData
+                    candidates.Add((tr, true, 0, new VrcBsPhysBoneData
                     {
                         name = tr.name,
                         source = "AutoTail",
@@ -221,7 +253,7 @@ namespace VRC2BeatSaber.Physics
                 }
                 else if (lower.Contains("ear") && !lower.Contains("ring") && !lower.Contains("wear") && !parentLower.Contains("ear"))
                 {
-                    candidates.Add((tr, false, new VrcBsPhysBoneData
+                    candidates.Add((tr, false, 0, new VrcBsPhysBoneData
                     {
                         name = tr.name,
                         source = "AutoEar",
@@ -238,7 +270,7 @@ namespace VRC2BeatSaber.Physics
                 }
                 else if ((lower.Contains("cheekfluff") || lower.Contains("fluff")) && !parentLower.Contains("fluff"))
                 {
-                    candidates.Add((tr, false, new VrcBsPhysBoneData
+                    candidates.Add((tr, false, 0, new VrcBsPhysBoneData
                     {
                         name = tr.name,
                         source = "AutoFluff",
@@ -255,8 +287,7 @@ namespace VRC2BeatSaber.Physics
                 }
                 else if (IsClothingBeltOrStrapName(lower) && !IsClothingBeltOrStrapName(parentLower))
                 {
-                    // Pants harness / belt straps / jacket straps / flag chains (SideBelt, ForntBeltJig, JacketBeltJig, FlagJig)
-                    candidates.Add((tr, false, new VrcBsPhysBoneData
+                    candidates.Add((tr, false, 0, new VrcBsPhysBoneData
                     {
                         name = tr.name,
                         source = "AutoBelt",
@@ -274,12 +305,12 @@ namespace VRC2BeatSaber.Physics
                 }
             }
 
-            foreach (var (root, isTail, cfg) in candidates)
+            foreach (var (root, isTail, wingSide, cfg) in candidates)
             {
                 if (isTail && HasTailChain) continue;
                 if (covered.Contains(root)) continue;
 
-                var chain = new RuntimeChain { config = cfg, isTail = isTail };
+                var chain = new RuntimeChain { config = cfg, isTail = isTail, wingSide = wingSide };
                 BuildChainRecursive(root, root, cfg, new HashSet<Transform>(), allPhysBoneRoots, 0, chain.nodes);
                 if (chain.nodes.Count > 0)
                 {
@@ -287,6 +318,7 @@ namespace VRC2BeatSaber.Physics
                     _chains.Add(chain);
                     ActiveBoneCount += chain.nodes.Count;
                     if (isTail) HasTailChain = true;
+                    if (wingSide != 0) HasWingChains = true;
                     foreach (var n in chain.nodes) covered.Add(n.transform);
                 }
             }
@@ -310,6 +342,42 @@ namespace VRC2BeatSaber.Physics
             if (string.IsNullOrEmpty(name)) return false;
             string l = name.ToLowerInvariant();
             return l.Contains("tail") || l.Contains("queue");
+        }
+
+        public static bool IsWingBoneName(string name)
+        {
+            if (string.IsNullOrEmpty(name)) return false;
+            string l = name.ToLowerInvariant();
+            if (l.Contains("swing") || l.Contains("drawing") || l.Contains("sewing")
+                || l.Contains("glowing") || l.Contains("following") || l.Contains("flowing"))
+                return false;
+            return l.Contains("wing") || l.Contains("aile") || l.Contains("tsubasa")
+                || l.Contains("pinion") || l.Contains("hane");
+        }
+
+        private int DetermineWingSide(Transform tr, string hint)
+        {
+            string l = (hint ?? "").ToLowerInvariant();
+            if (l.Contains("left") || l.EndsWith(".l") || l.EndsWith("_l") || l.Contains(".l ") || l.Contains("_l_") || l.StartsWith("l_"))
+                return -1;
+            if (l.Contains("right") || l.EndsWith(".r") || l.EndsWith("_r") || l.Contains(".r ") || l.Contains("_r_") || l.StartsWith("r_"))
+                return 1;
+            if (tr != null)
+            {
+                Vector3 localPos = transform.InverseTransformPoint(tr.position);
+                if (localPos.x < -0.005f) return -1;
+                if (localPos.x > 0.005f) return 1;
+            }
+            return 1;
+        }
+
+        public static float EvaluateWingFlapAngle(float phase, int depth, int maxDepth, float amplitude)
+        {
+            if (amplitude <= 0.001f) return 0f;
+            float segT = maxDepth > 0 ? Mathf.Clamp01((float)depth / maxDepth) : 0f;
+            float delayedPhase = phase - depth * 0.65f;
+            float weight = Mathf.Lerp(0.80f, 1.25f, segT) / Mathf.Max(1f, (maxDepth + 1) * 0.45f);
+            return Mathf.Sin(delayedPhase) * amplitude * weight;
         }
 
         private static bool IsClothingBeltOrStrapName(string lower)
@@ -405,6 +473,7 @@ namespace VRC2BeatSaber.Physics
             {
                 Vector3 yawLocal = current.InverseTransformDirection(transform.up);
                 Vector3 pitchLocal = current.InverseTransformDirection(transform.right);
+                Vector3 rollLocal = current.InverseTransformDirection(transform.forward);
                 var node = new BoneNode
                 {
                     transform = current,
@@ -415,6 +484,7 @@ namespace VRC2BeatSaber.Physics
                     restBoneDirLocal = localDir,
                     localYawAxis = yawLocal.sqrMagnitude > 0.0001f ? yawLocal.normalized : Vector3.up,
                     localPitchAxis = pitchLocal.sqrMagnitude > 0.0001f ? pitchLocal.normalized : Vector3.right,
+                    localRollAxis = rollLocal.sqrMagnitude > 0.0001f ? rollLocal.normalized : Vector3.forward,
                     boneLength = len,
                     initialized = false
                 };
@@ -440,6 +510,7 @@ namespace VRC2BeatSaber.Physics
             {
                 if (nodes[i].depth > maxDepth) maxDepth = nodes[i].depth;
             }
+            chain.maxDepth = maxDepth;
 
             Quaternion limitRotOffset = Quaternion.Euler(pb.limitRotation.ToVector3());
             bool isAdvanced = pb.integrationType == 1;
@@ -525,10 +596,14 @@ namespace VRC2BeatSaber.Physics
             var cfg = PluginConfig.Instance;
             float dt = Mathf.Clamp(deltaTime, 0.001f, 0.04f);
 
-            // Advance repeating tail wag oscillator cleanly (wrapped to 2π for infinite precision)
+            // Advance repeating tail wag & wing flap oscillators cleanly
             float wagSpeed = cfg != null ? Mathf.Clamp(cfg.TailWagSpeed, 0.1f, 5.0f) : 1.2f;
             _wagPhase += dt * wagSpeed * Mathf.PI * 2f;
             if (_wagPhase > Mathf.PI * 200f) _wagPhase -= Mathf.PI * 200f;
+
+            float wingSpeed = cfg != null ? Mathf.Clamp(cfg.WingFlapSpeed, 0.1f, 3.5f) : 0.45f;
+            _wingPhase += dt * wingSpeed * Mathf.PI * 2f;
+            if (_wingPhase > Mathf.PI * 200f) _wingPhase -= Mathf.PI * 200f;
 
             bool physEnabled = cfg == null || cfg.EnablePhysBones;
             float intensity = cfg != null ? Mathf.Clamp(cfg.PhysBoneIntensity, 0f, 2f) : 1f;
@@ -541,6 +616,11 @@ namespace VRC2BeatSaber.Physics
             float tailYaw = cfg != null ? Mathf.Clamp(cfg.TailYawOffset, -65f, 65f) : 0f;
             float wagAmp = cfg != null ? Mathf.Clamp(cfg.TailWagAmplitude, 0f, 45f) : 16f;
             float wagVert = cfg != null ? Mathf.Clamp(cfg.TailWagVertical, 0f, 25f) : 4f;
+
+            bool wingFlapEnabled = cfg == null || cfg.EnableWingFlap;
+            float wingFold = cfg != null ? Mathf.Clamp(cfg.WingFoldOffset, -60f, 60f) : 0f;
+            float wingPitch = cfg != null ? Mathf.Clamp(cfg.WingPitchOffset, -45f, 45f) : 0f;
+            float wingAmp = cfg != null ? Mathf.Clamp(cfg.WingFlapAmplitude, 0f, 45f) : 14f;
 
             bool runVerlet = physEnabled && intensity > 0.001f;
             float clampedIntensity = Mathf.Clamp01(intensity);
@@ -612,6 +692,36 @@ namespace VRC2BeatSaber.Physics
                         // Negative Pitch = Bas (-Y), Positive Pitch = Haut (+Y) for a backward-pointing tail
                         if (Mathf.Abs(pitchDeg) > 0.001f)
                             targetRestLocal = targetRestLocal * Quaternion.AngleAxis(pitchDeg, n.localPitchAxis);
+                    }
+                    else if (chain.wingSide != 0)
+                    {
+                        // Symmetrical Wing Fold/Spread + Wing Height + Travelling-Wave Flapping (Dragon, Angel, Demon, Fairy, Cyber...)
+                        float foldDeg = 0f;
+                        float liftDeg = 0f;
+
+                        if (n.depth == 0)
+                        {
+                            foldDeg += wingFold * 0.72f;
+                            liftDeg += wingPitch * 0.72f;
+                        }
+                        else if (n.depth == 1)
+                        {
+                            foldDeg += wingFold * 0.28f;
+                            liftDeg += wingPitch * 0.28f;
+                        }
+
+                        if (wingFlapEnabled && wingAmp > 0.01f)
+                        {
+                            float flap = EvaluateWingFlapAngle(_wingPhase, n.depth, chain.maxDepth, wingAmp);
+                            liftDeg += flap;
+                            foldDeg += flap * 0.40f;
+                        }
+
+                        // Symmetrical Left (-1) vs Right (+1) around Avatar Up (fold) & Avatar Forward (lift)
+                        if (Mathf.Abs(foldDeg) > 0.001f)
+                            targetRestLocal = targetRestLocal * Quaternion.AngleAxis(-chain.wingSide * foldDeg, n.localYawAxis);
+                        if (Mathf.Abs(liftDeg) > 0.001f)
+                            targetRestLocal = targetRestLocal * Quaternion.AngleAxis(chain.wingSide * liftDeg, n.localRollAxis);
                     }
 
                     // Apply animated rest rotation

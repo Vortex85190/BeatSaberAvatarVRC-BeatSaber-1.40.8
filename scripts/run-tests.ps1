@@ -161,6 +161,22 @@ try {
     Assert-Near "ResolveFloorSlide leaves tip above floor unchanged" $unchanged.y 0.30 0.001
 
     # ------------------------------------------------------------------
+    # Test 5b2: VrcPhysBoneSimulator Wings (detection & travelling-wave flap)
+    # ------------------------------------------------------------------
+    $isWing = $simType.GetMethod("IsWingBoneName", [System.Reflection.BindingFlags]"Public,Static")
+    $evalFlap = $simType.GetMethod("EvaluateWingFlapAngle", [System.Reflection.BindingFlags]"Public,Static")
+    Assert-True "VrcPhysBoneSimulator Wing helpers found" ($null -ne $isWing -and $null -ne $evalFlap)
+    Assert-True "IsWingBoneName matches Wing/Aile/Tsubasa and rejects Swing/Glowing" (
+        ([bool]$isWing.Invoke($null, @("Wing_L"))) -and
+        ([bool]$isWing.Invoke($null, @("Aile.R"))) -and
+        ([bool]$isWing.Invoke($null, @("Tsubasa_01"))) -and
+        (-not [bool]$isWing.Invoke($null, @("HairSwing"))) -and
+        (-not [bool]$isWing.Invoke($null, @("GlowingBelt")))
+    )
+    $flapPeak = [float]$evalFlap.Invoke($null, @([float]([math]::PI * 0.5), [int]0, [int]2, [float]20.0))
+    Assert-True "EvaluateWingFlapAngle produces smooth non-zero wing lift at peak phase" ($flapPeak -gt 8.0 -and $flapPeak -lt 25.0) "got=$flapPeak"
+
+    # ------------------------------------------------------------------
     # Test 5c: AvatarIKController.EvaluateStepArc (procedural walk step curve)
     # ------------------------------------------------------------------
     $ikType = $bsAsm.GetType("VRC2BeatSaber.IK.AvatarIKController")
