@@ -1,50 +1,80 @@
-# VRC2BeatSaber — Plugin Unity + Mod Beat Saber 1.40.8
+# VRC2BeatSaber
 
-Outil complet pour convertir et optimiser tes **avatars VRChat (furry, PhysBones corps entier, shaders Poiyomi/lilToon/Standard)** et les utiliser directement dans **Beat Saber 1.40.8** (sans besoin de Full-Body Tracking).
+**Unity Exporter Plugin + Beat Saber 1.40.8 Mod** to bring VRChat-optimized avatars (furry & humanoid, full-body VRChat PhysBones, Poiyomi / lilToon / Standard shaders, AudioLink, and Mic LipSync) directly into **Beat Saber 1.40.8** — with high VR FPS and **zero Full-Body Tracking required**.
 
----
-
-## 1. Installer le plugin Unity (Unity 2022.3.22f1 ou Unity 6)
-
-> **Important :** Pour Beat Saber **1.40.8**, utilise idéalement **Unity 2022.3.22f1** (c'est exactement la version d'Unity utilisée par Beat Saber 1.40.8 ET VRChat SDK3 — les bundles `.vrcbs` sont 100% natifs).
-
-Deux façons d'installer le plugin dans ton projet Unity (ex. `C:\Users\megab\fox BS`) :
-1. **Via Unity Package Manager (Recommandé)** :
-   - Ouvre Unity → `Window` → `Package Manager`
-   - Clique sur `+` en haut à gauche → **Add package from disk...**
-   - Sélectionne `C:\Users\megab\VRC2BeatSaber\UnityPlugin\com.vrc2beatsaber.exporter\package.json`
-2. **Ou copie directe** : copie le dossier `com.vrc2beatsaber.exporter` dans `Assets/` de ton projet Unity.
-
-### Exporter ton avatar VRChat
-1. Dans Unity, ouvre le menu **`Tools` → `VRC to Beat Saber Optimizer`**.
-2. Glisse la racine de ton avatar VRChat (depuis la scène ou un Prefab) dans le champ **Avatar VRChat**, puis clique sur **Analyser l'avatar**.
-   - **Récupération YAML intégrée** : même si le VRChat SDK n'est pas installé dans le projet (comme `fox BS` où les 60 `VRCPhysBone` apparaissent en *Missing Script*), le plugin les récupère automatiquement depuis le fichier `.unity`/`.prefab` !
-3. Onglet **2. Bones & PhysBones** : vérifie la liste des chaînes (oreilles, queue, fluff, joues, vêtements…). Tu peux aussi cliquer sur **Auto-détecter bones Furry manquants**.
-4. Onglet **3. Shaders & Optimisation** : tous tes matériaux (Poiyomi Toon, Poiyomi Two Pass, lilToon, Dragon Eye, Standard…) sont convertis automatiquement (sans modifier ton avatar d'origine !) vers **`VRCBS/BeatSaberToon`** (et `VRCBS/BeatSaberToonTransparent` pour lunettes/transparences) avec support Single-Pass Instanced VR et contrôle du bloom Beat Saber.
-5. Onglet **4. Export Beat Saber** : choisis le dossier `<Beat Saber 1.40.8>\VrcAvatars` et clique sur **Optimiser & Exporter l'avatar (.vrcbs)**.
+> Built specifically for solo Beat Saber gameplay: faithful VRChat physics, shaders, AudioLink, and 1st/3rd-person comfort, with inter-avatar VRChat interactions (grabbing, posing, contacts) stripped for maximum VR performance.
 
 ---
 
-## 2. Installer le mod Beat Saber 1.40.8
+## Features
 
-1. Prérequis dans ton instance Beat Saber **1.40.8** (installables en 1 clic dans BSManager) :
+### Unity Exporter Plugin (`UnityPlugin/com.vrc2beatsaber.exporter`)
+- **Non-destructive Unity 2022.3.22f1 UPM Package** — clones your avatar to a temporary folder and never mutates your original VRChat project.
+- **VRChat PhysBones Recovery (Live + YAML)** — extracts `VRCPhysBone` chains (including all 9 `AnimationCurve`s, `Angle`/`Hinge`/`Polar` limits, `integrationType`, and `VRCPhysBoneCollider`s) even when the VRChat SDK is not installed (recovering *Missing Script* components directly from `.unity` scenes and nested `.prefab` files).
+- **VRChat-to-Beat-Saber Shader Optimization** — converts Poiyomi Toon/Pro, lilToon, MToon, UTS2, and Standard materials to lightweight Single-Pass Instanced VR shaders (`VRCBS/BeatSaberToon` & `VRCBS/BeatSaberToonTransparent`) with HDR `half4` emission, Beat Saber bloom alpha, and AudioLink waves.
+- **Smart Clothing Armature Rebinding & Constraint Baking** — binds duplicate outfit armatures safely to the main humanoid skeleton and bakes static `VRCParentConstraint` accessories.
+- **Single-File `.vrcbs` Bundle Export** — packs the optimized prefab + `vrcbs_manifest.json` directly into Beat Saber's `VrcAvatars` folder.
+
+### Beat Saber 1.40.8 Mod (`BeatSaberMod/VRC2BeatSaber`)
+- **3-Point Procedural VR IK (No FBT)** — tracks Beat Saber's live `SaberManager` handles in gameplay & `MenuPlayerController` in menu, rig-agnostic saber hand grip & automatic 5-finger curl, `±55°` free head rotation, live dynamic arm reach stretch (so hands never detach from sabers), procedural walk animation, and natural FPFC A-pose.
+- **Unified Timed T-Pose Calibration (4s)** — single-button height + arm-span + auto-floor calibration with individual left/right saber lost-tracking detection.
+- **True Headless 1st-Person View + Camera2** — removes head/snout/ear/neck-seam triangles for VR HMD & 1st-person PC cameras while rendering the complete avatar (full head, ears, visor, LipSync) in Camera2 3rd-person & 3D Mirror, plus a `VisibleInVR` toggle.
+- **Full-Body VRChat PhysBones Engine (0-GC)** — simulates all 9 `AnimationCurve`s, `Simplified`/`Advanced` integration, `Angle`/`Hinge`/`Polar` limits, colliders, tail floor-sliding collision, live in-game tail pitch/yaw offsets, and repeating procedural tail wag.
+- **Map-Reactive AudioLink (No Hard Dependency)** — 0-GC 64-bin FFT 4-band Beat Saber music analyzer driving VRChat-style dark-to-HDR neon flashes, Beat Saber bloom halos, colored neon rim light, and a built-in **128 BPM Menu Demo Test** + live VU meter.
+- **Live Quality Presets (`Basse` / `Moyenne` / `Haute` / `Ultra`)** — dynamically scales 3D mirror resolution/MSAA/Hz, `SkinQuality`, texture anisotropy/mip bias, and PhysBones cadence without reloading the avatar.
+- **Dedicated 4-Tab BSML Menu + Isolated 3D Mirror + Rotating T-Pose Miniature Preview** — accessible from the Beat Saber **Mods** column, `GameplaySetup`, and `BSMLSettings`.
+- **Microphone LipSync & Auto Eye Blink** — 30 Hz zero-stall mic sampling mapped to VRChat visemes (`vrc.v_*`) or jaw bone.
+- **Bidirectional `CustomAvatars` Bridge** — automatically disables `CustomAvatar` when `VRC2BeatSaber` is active and vice versa (zero hard dependency).
+
+---
+
+## Installation
+
+### 1. Unity Exporter Plugin (Unity 2022.3.22f1)
+> **Recommended:** Use **Unity 2022.3.22f1** (matches both Beat Saber 1.40.8 and VRChat SDK3).
+
+1. Open your avatar project in Unity.
+2. Go to **`Window` → `Package Manager`**.
+3. Click **`+`** (top-left) → **`Add package from disk...`**.
+4. Select `UnityPlugin/com.vrc2beatsaber.exporter/package.json`.
+5. Open **`Tools` → `VRC to Beat Saber Optimizer`**, drag your avatar root, click **Analyser**, review PhysBones & Shaders, and export your `.vrcbs` bundle to `<Beat Saber>\VrcAvatars\`.
+
+### 2. Beat Saber 1.40.8 Mod
+1. Install prerequisites in your Beat Saber **1.40.8** instance (e.g., via BSManager):
    - **BSIPA** (`>= 4.3.0`)
    - **SiraUtil** (`>= 3.1.0`)
    - **BeatSaberMarkupLanguage (BSML)** (`>= 1.11.0`)
-   - *(Optionnel recommandé : **Camera2** pour la 3ème personne / OBS, **AssetBundleLoadingTools**)*
-2. Copie le fichier compilé :
-   - `C:\Users\megab\VRC2BeatSaber\BeatSaberMod\VRC2BeatSaber\bin\Release\net472\VRC2BeatSaber.dll`
-   - dans `<Ton Beat Saber 1.40.8>\Plugins\VRC2BeatSaber.dll`
-3. Place tes avatars `.vrcbs` dans `<Ton Beat Saber 1.40.8>\VrcAvatars\` (ou `D:\BSManager\SharedContent\VrcAvatars\`).
-4. Lance Beat Saber → onglet **VRC Avatar** dans le menu de gauche (Gameplay Setup) ou dans **Mod Settings → VRC Avatar** :
-   - Choisis ton avatar `.vrcbs`
-   - Active **Aperçu Miroir dans le menu** pour te voir de face et vérifier tes oreilles / queue / shaders !
-   - **Masquer la tête/museau en 1ère pers.** garde la tête invisible dans ton casque VR (zéro gêne du museau) tout en gardant la tête complète visible dans **Camera2 / 3ème personne** !
+   - *(Optional recommended: **Camera2**, **AssetBundleLoadingTools**)*
+2. Copy `VRC2BeatSaber.dll` into `<Beat Saber>\Plugins\`.
+3. Place exported `.vrcbs` files into `<Beat Saber>\VrcAvatars\`.
+4. Launch Beat Saber and open **`VRC Avatar`** in the left **Mods** menu.
 
 ---
 
-## 3. Recompiler le mod Beat Saber (si besoin)
+## Building & Verification
 
 ```powershell
-dotnet build "C:\Users\megab\VRC2BeatSaber\BeatSaberMod\VRC2BeatSaber\VRC2BeatSaber.csproj" -c Release -p:BeatSaberDir="D:\BSManager\BSInstances\1.40.8"
+# Build Beat Saber mod (Release)
+dotnet build "BeatSaberMod\VRC2BeatSaber\VRC2BeatSaber.csproj" -c Release -p:BeatSaberDir="C:\Path\To\Beat Saber"
+
+# Run full verification suite (mod build, BSML/manifest resources, Unity compile, JSON schema parity, 30 automated regression tests)
+powershell -ExecutionPolicy Bypass -File ".\scripts\verify-all.ps1"
+
+# Deploy DLL to Beat Saber 1.40.8
+powershell -ExecutionPolicy Bypass -File ".\scripts\deploy-mod.ps1"
 ```
+
+---
+
+## Project Structure
+
+- `BeatSaberMod/VRC2BeatSaber/` — Beat Saber 1.40.8 BSIPA/SiraUtil/BSML mod (`Avatar/`, `IK/`, `Physics/`, `Audio/`, `UI/`, `Integration/`, `Configuration/`, `Models/`).
+- `UnityPlugin/com.vrc2beatsaber.exporter/` — Unity 2022.3 UPM exporter package (`Editor/`, `Runtime/`, `Shaders/`).
+- `specs/` — Living Spec-Driven Development specifications (`CONSTITUTION.md`, `ARCHITECTURE.md`, `capabilities/`).
+- `scripts/` — PowerShell build, verification, regression test, deployment, and log inspection scripts.
+
+---
+
+## License
+
+MIT License — see [LICENSE](LICENSE).
