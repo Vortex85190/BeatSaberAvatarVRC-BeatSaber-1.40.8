@@ -6,6 +6,7 @@
     </horizontal>
 
     <toggle-setting text="Activer VRC2BeatSaber" value="Enabled" apply-on-change="true" />
+    <toggle-setting text="Afficher l'avatar dans le casque VR" value="VisibleInVR" apply-on-change="true" />
     <dropdown-list-setting id="quick-avatar-dropdown" text="Avatar (.vrcbs)" value="SelectedAvatar" choices="AvatarChoices" apply-on-change="true" />
 
     <horizontal spacing="2" pad-top="1" pad-bottom="2">

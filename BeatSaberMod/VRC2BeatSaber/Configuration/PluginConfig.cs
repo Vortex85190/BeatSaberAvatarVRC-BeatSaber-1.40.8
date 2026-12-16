@@ -16,6 +16,7 @@ namespace VRC2BeatSaber.Configuration
         public virtual bool AutoToggleCustomAvatars { get; set; } = true;
 
         // Visibility & Camera2
+        public virtual bool VisibleInVR { get; set; } = true;
         public virtual bool VisibleInFirstPerson { get; set; } = true;
         public virtual bool HideHeadInFirstPerson { get; set; } = true;
         public virtual bool ShowInMenu { get; set; } = true;

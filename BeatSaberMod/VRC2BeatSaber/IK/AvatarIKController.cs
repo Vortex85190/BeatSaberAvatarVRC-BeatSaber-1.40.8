@@ -78,6 +78,7 @@ namespace VRC2BeatSaber.IK
         private readonly List<Renderer> _allRenderers = new List<Renderer>();
         private readonly List<Material> _allMaterials = new List<Material>();
         private bool _headHiddenForCamera;
+        private bool _allHiddenForCamera;
         private Vector3 _lastWorldHeadPos = new Vector3(0f, 1.65f, 0f);
 
         // External tracking sources
@@ -1305,17 +1306,28 @@ namespace VRC2BeatSaber.IK
             return false;
         }
 
+        private bool IsVrHmdCamera(Camera cam)
+        {
+            if (cam == null) return false;
+            if (cam.name == VrcAvatarMirror.MirrorCameraName) return false;
+            return cam.stereoEnabled || cam == Camera.main;
+        }
+
         private void OnCameraPreCull(Camera cam)
         {
             if (cam == null) return;
             var cfg = PluginConfig.Instance;
             if (cfg == null || !cfg.Enabled) return;
 
-            if (!IsFirstPersonCamera(cam)) return;
+            bool isVrCam = IsVrHmdCamera(cam);
+            bool isFpCam = isVrCam || IsFirstPersonCamera(cam);
+            if (!isFpCam) return;
 
-            if (!cfg.VisibleInFirstPerson)
+            // Completely hide avatar in VR headset when VisibleInVR is disabled (still visible in Camera2 & 3D Mirror!)
+            if ((!cfg.VisibleInVR && isVrCam) || !cfg.VisibleInFirstPerson)
             {
                 SetAvatarRenderersVisible(false);
+                _allHiddenForCamera = true;
                 _headHiddenForCamera = true;
                 return;
             }
@@ -1365,10 +1377,13 @@ namespace VRC2BeatSaber.IK
             if (!_headHiddenForCamera) return;
             _headHiddenForCamera = false;
 
-            var cfg = PluginConfig.Instance;
-            if (cfg != null && !cfg.VisibleInFirstPerson && cfg.Enabled)
+            if (_allHiddenForCamera)
             {
-                SetAvatarRenderersVisible(true);
+                _allHiddenForCamera = false;
+                var cfg = PluginConfig.Instance;
+                if (cfg == null || cfg.Enabled)
+                    SetAvatarRenderersVisible(true);
+                return;
             }
 
             for (int i = 0; i < _fpMeshSwaps.Count; i++)

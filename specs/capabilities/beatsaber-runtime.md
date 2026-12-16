@@ -25,6 +25,7 @@
 ### R4. True Headless First-Person View (VR HMD + PC 1st-Person Camera)
 - **WHEN** an avatar loads, **THE SYSTEM SHALL** build a headless index-buffer mesh clone (`BuildHeadlessMesh`) for every readable shared `SkinnedMeshRenderer` containing `Head`/child-weighted vertices (`headWeight > 0.05f`), removing all head, snout, ear, and neck-seam triangles, and flag separate head-only renderers (hair, visor/eyeglasses, eyes, eyelashes, tongue) for 1st-person hiding.
 - **WHEN** any 1st-person camera renders — including VR HMD (`Camera.main` / `stereoEnabled`) AND PC 1st-person cameras (`SmoothCamera`, `Camera2 FirstPerson`, or any camera within `0.45m` of the avatar's head) — **THE SYSTEM SHALL** swap to `headlessMesh` and hide head-only renderers in `Camera.onPreCull`, then restore full meshes and renderers in `Camera.onPostRender`.
+- **WHEN** `VisibleInVR` is false and the VR headset camera (`stereoEnabled` or `Camera.main`) renders, **THE SYSTEM SHALL** hide all avatar renderers in `Camera.onPreCull` and restore them in `Camera.onPostRender` so the avatar is completely invisible inside the VR headset while remaining 100% visible in Camera2 and `VRC2BS_MirrorCamera`.
 - **WHEN** a 3rd-person camera (`> 0.45m` from head) OR `VRC2BS_MirrorCamera` renders, **THE SYSTEM SHALL** render the complete avatar including full head, ears, visor, and LipSync mouth.
 
 ### R5. Full-Body VRChat PhysBones Runtime Engine, Tail Position & Repeating Auto-Wag

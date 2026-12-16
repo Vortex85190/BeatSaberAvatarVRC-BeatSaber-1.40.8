@@ -126,6 +126,7 @@ namespace VRC2BeatSaber.UI
         private void RefreshAllBindings()
         {
             NotifyPropertyChanged(nameof(Enabled));
+            NotifyPropertyChanged(nameof(VisibleInVR));
             NotifyPropertyChanged(nameof(SelectedAvatar));
             NotifyPropertyChanged(nameof(HeaderStatus));
             NotifyPropertyChanged(nameof(AvatarDetailsLine1));
@@ -533,6 +534,18 @@ namespace VRC2BeatSaber.UI
         {
             get => PluginConfig.Instance.TailWagVertical;
             set { PluginConfig.Instance.TailWagVertical = value; PluginConfig.Instance.Changed(); }
+        }
+
+        [UIValue("VisibleInVR")]
+        public bool VisibleInVR
+        {
+            get => PluginConfig.Instance.VisibleInVR;
+            set
+            {
+                PluginConfig.Instance.VisibleInVR = value;
+                PluginConfig.Instance.Changed();
+                NotifyPropertyChanged(nameof(VisibleInVR));
+            }
         }
 
         [UIValue("VisibleInFirstPerson")]

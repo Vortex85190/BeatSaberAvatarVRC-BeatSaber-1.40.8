@@ -183,6 +183,13 @@ namespace VRC2BeatSaber.UI
             set => _manager.SetEnabled(value);
         }
 
+        [UIValue("VisibleInVR")]
+        public bool VisibleInVR
+        {
+            get => PluginConfig.Instance.VisibleInVR;
+            set { PluginConfig.Instance.VisibleInVR = value; PluginConfig.Instance.Changed(); }
+        }
+
         [UIValue("EnableLipSync")]
         public bool EnableLipSync
         {
