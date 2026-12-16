@@ -27,6 +27,7 @@ namespace VRC2BeatSaber.Avatar
         public event Action OnAvatarChanged;
 
         private PlayerTransforms _activePlayerTransforms;
+        private SaberManager _activeSaberManager;
         private Transform _activeMenuHead;
         private Transform _activeMenuLeft;
         private Transform _activeMenuRight;
@@ -180,6 +181,7 @@ namespace VRC2BeatSaber.Avatar
         public void BindMenuScene(Transform head, Transform leftHand, Transform rightHand)
         {
             _activePlayerTransforms = null;
+            _activeSaberManager = null;
             _activeMenuHead = head;
             _activeMenuLeft = leftHand;
             _activeMenuRight = rightHand;
@@ -195,9 +197,10 @@ namespace VRC2BeatSaber.Avatar
                 CurrentAvatar?.IKController?.ClearBindings();
         }
 
-        public void BindGameplayScene(PlayerTransforms playerTransforms)
+        public void BindGameplayScene(PlayerTransforms playerTransforms, SaberManager saberManager = null)
         {
             _activePlayerTransforms = playerTransforms;
+            _activeSaberManager = saberManager;
             Mirror?.ForceHideForGameplay();
             MiniaturePreview?.ForceHideForGameplay();
             ApplyActiveBinding();
@@ -206,6 +209,7 @@ namespace VRC2BeatSaber.Avatar
         public void UnbindGameplayScene()
         {
             _activePlayerTransforms = null;
+            _activeSaberManager = null;
             SyncMirrorPreference();
             ApplyActiveBinding();
         }
@@ -217,7 +221,7 @@ namespace VRC2BeatSaber.Avatar
 
             if (_activePlayerTransforms != null)
             {
-                ik.BindGameplay(_activePlayerTransforms);
+                ik.BindGameplay(_activePlayerTransforms, _activeSaberManager);
             }
             else if (_activeMenuHead != null)
             {
@@ -324,22 +328,28 @@ namespace VRC2BeatSaber.Avatar
     }
 
     /// <summary>
-    /// Binds PlayerTransforms during Beat Saber gameplay scenes.
+    /// Binds PlayerTransforms & SaberManager during Beat Saber gameplay scenes so hands
+    /// align directly to the live in-game Beat Saber saber handles.
     /// </summary>
     public class PlayerAvatarBinder : IInitializable, IDisposable
     {
         private readonly AvatarManager _manager;
         private readonly PlayerTransforms _playerTransforms;
+        private readonly SaberManager _saberManager;
 
-        public PlayerAvatarBinder(AvatarManager manager, [InjectOptional] PlayerTransforms playerTransforms)
+        public PlayerAvatarBinder(
+            AvatarManager manager,
+            [InjectOptional] PlayerTransforms playerTransforms,
+            [InjectOptional] SaberManager saberManager)
         {
             _manager = manager;
             _playerTransforms = playerTransforms;
+            _saberManager = saberManager;
         }
 
         public void Initialize()
         {
-            _manager.BindGameplayScene(_playerTransforms);
+            _manager.BindGameplayScene(_playerTransforms, _saberManager);
         }
 
         public void Dispose()

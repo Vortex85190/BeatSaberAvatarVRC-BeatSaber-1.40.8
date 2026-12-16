@@ -22,9 +22,8 @@ namespace VRC2BeatSaber.Configuration
         public virtual bool ShowInMenu { get; set; } = true;
         public virtual bool ShowMenuMirrorPreview { get; set; } = false;
 
-        // Scale & Calibration (Height / ArmSpan / Manual - no FBT needed!)
-        // CalibrationMode: "Height", "ArmSpan", "Manual"
-        public virtual string CalibrationMode { get; set; } = "Height";
+        // Scale & Calibration (Auto / Manuel - unified 1-button T-Pose!)
+        public virtual string CalibrationMode { get; set; } = "Auto";
         public virtual bool AutoHeightScale { get; set; } = true;
         public virtual float CalibratedPlayerHeight { get; set; } = 1.65f;
         public virtual float CalibratedPlayerArmSpan { get; set; } = 1.55f;

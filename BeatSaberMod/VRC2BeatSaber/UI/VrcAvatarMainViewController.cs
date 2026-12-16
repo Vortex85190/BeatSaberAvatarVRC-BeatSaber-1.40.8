@@ -31,7 +31,7 @@ namespace VRC2BeatSaber.UI
         public List<object> AvatarChoices { get; private set; } = new List<object> { NoneChoice };
 
         [UIValue("CalibrationModes")]
-        public List<object> CalibrationModes { get; } = new List<object> { "Height", "ArmSpan", "Manual" };
+        public List<object> CalibrationModes { get; } = new List<object> { "Auto", "Manuel" };
 
         [UIValue("MicrophoneChoices")]
         public List<object> MicrophoneChoices { get; private set; } = new List<object> { DefaultMicChoice };
@@ -327,7 +327,13 @@ namespace VRC2BeatSaber.UI
         [UIValue("CalibrationMode")]
         public string CalibrationMode
         {
-            get => PluginConfig.Instance.CalibrationMode ?? "Height";
+            get
+            {
+                string m = PluginConfig.Instance.CalibrationMode ?? "Auto";
+                return (m.Equals("Manual", StringComparison.OrdinalIgnoreCase) || m.Equals("Manuel", StringComparison.OrdinalIgnoreCase))
+                    ? "Manuel"
+                    : "Auto";
+            }
             set { PluginConfig.Instance.CalibrationMode = value; PluginConfig.Instance.Changed(); }
         }
 

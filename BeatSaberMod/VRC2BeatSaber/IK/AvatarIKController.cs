@@ -34,8 +34,10 @@ namespace VRC2BeatSaber.IK
         private readonly Dictionary<Transform, Quaternion> _restLocalRots = new Dictionary<Transform, Quaternion>();
         private Quaternion _leftHandRestOffset = Quaternion.identity;
         private Quaternion _rightHandRestOffset = Quaternion.identity;
-        private float _leftWristToPalmDist = 0.075f;
-        private float _rightWristToPalmDist = 0.075f;
+        private Vector3 _leftPalmCenterLocal = new Vector3(0f, 0.055f, 0f);
+        private Vector3 _rightPalmCenterLocal = new Vector3(0f, 0.055f, 0f);
+        private float _leftWristToPalmDist = 0.06f;
+        private float _rightWristToPalmDist = 0.06f;
         private Quaternion _headRestOffset = Quaternion.identity;
         private Quaternion _neckRestOffset = Quaternion.identity;
         private Quaternion _leftFootRestOffset = Quaternion.identity;
@@ -83,8 +85,9 @@ namespace VRC2BeatSaber.IK
         private bool _allHiddenForCamera;
         private Vector3 _lastWorldHeadPos = new Vector3(0f, 1.65f, 0f);
 
-        // External tracking sources
+        // External tracking sources (uses real Beat Saber SaberManager handles in gameplay!)
         private PlayerTransforms _playerTransforms;
+        private SaberManager _saberManager;
         private Transform _menuHead;
         private Transform _menuLeftHand;
         private Transform _menuRightHand;
@@ -168,9 +171,10 @@ namespace VRC2BeatSaber.IK
             _fpMeshSwaps.Clear();
         }
 
-        public void BindGameplay(PlayerTransforms playerTransforms)
+        public void BindGameplay(PlayerTransforms playerTransforms, SaberManager saberManager = null)
         {
             _playerTransforms = playerTransforms;
+            _saberManager = saberManager;
             _menuHead = null;
             _menuLeftHand = null;
             _menuRightHand = null;
@@ -179,6 +183,7 @@ namespace VRC2BeatSaber.IK
         public void BindMenu(Transform head, Transform leftHand, Transform rightHand)
         {
             _playerTransforms = null;
+            _saberManager = null;
             _menuHead = head;
             _menuLeftHand = leftHand;
             _menuRightHand = rightHand;
@@ -187,6 +192,7 @@ namespace VRC2BeatSaber.IK
         public void ClearBindings()
         {
             _playerTransforms = null;
+            _saberManager = null;
             _menuHead = null;
             _menuLeftHand = null;
             _menuRightHand = null;
@@ -284,7 +290,7 @@ namespace VRC2BeatSaber.IK
                 float avgHeadFwd = sumHeadForwardFromArms / validHandSamples;
 
                 cfg.CalibratedPlayerArmSpan = avgSpan;
-                cfg.CalibrationMode = "ArmSpan";
+                cfg.CalibrationMode = "Auto";
 
                 // Keep body height true to the player (NEVER giant!) and calibrate ARM LENGTH from T-Pose span!
                 float shoulderSpan = 0.30f * bodyScale;
@@ -309,7 +315,7 @@ namespace VRC2BeatSaber.IK
             }
             else
             {
-                cfg.CalibrationMode = "Height";
+                cfg.CalibrationMode = "Auto";
                 cfg.Changed();
                 CalibrationStatusMessage =
                     $"OK Taille {cfg.CalibratedPlayerHeight:F2}m ({bodyScale:F2}x) + Sol auto (écarte les bras en VR pour l'envergure)";
@@ -328,7 +334,7 @@ namespace VRC2BeatSaber.IK
             }
             IsCalibrationCountdownRunning = false;
             var cfg = PluginConfig.Instance;
-            cfg.CalibrationMode = "Height";
+            cfg.CalibrationMode = "Auto";
             cfg.AutoHeightScale = true;
             cfg.CalibratedPlayerHeight = 1.65f;
             cfg.CalibratedPlayerArmSpan = _avatarArmSpan;
@@ -403,9 +409,52 @@ namespace VRC2BeatSaber.IK
                 _restLocalRots[tr] = tr.localRotation;
             }
 
-            _avatarEyeHeight = Mathf.Max(0.5f, manifest.eyeHeight > 0.2f ? manifest.eyeHeight : manifest.viewPosition.y);
-            _avatarArmSpan = Mathf.Max(0.6f, manifest.armSpan > 0.4f ? manifest.armSpan : _avatarEyeHeight);
+            // 1. Compute exact lowest sole Y in local avatar space FIRST so all heights are relative to soles!
+            float minLocalY = float.MaxValue;
+            foreach (var r in GetComponentsInChildren<Renderer>(true))
+            {
+                if (r == null || !r.enabled) continue;
+                Vector3 localMin = transform.InverseTransformPoint(r.bounds.min);
+                if (localMin.y < minLocalY) minLocalY = localMin.y;
+            }
+            _avatarLowestFootY = (minLocalY < 0.5f && minLocalY > -0.5f) ? minLocalY : 0f;
 
+            // 2. Measure TRUE standing eye height directly from the live skeleton (Eyes / Head) so an outdated
+            //    or default manifest.eyeHeight (1.55m) NEVER causes a standing player to crouch/squat!
+            Transform leftEyeTr = !string.IsNullOrEmpty(manifest.bones?.leftEye) ? transform.Find(manifest.bones.leftEye) : null;
+            Transform rightEyeTr = !string.IsNullOrEmpty(manifest.bones?.rightEye) ? transform.Find(manifest.bones.rightEye) : null;
+
+            Vector3 trueViewLocal = manifest.viewPosition.ToVector3();
+            bool measuredFromRig = false;
+            if (leftEyeTr != null && rightEyeTr != null)
+            {
+                Vector3 midEyeLocal = transform.InverseTransformPoint((leftEyeTr.position + rightEyeTr.position) * 0.5f);
+                if (midEyeLocal.y > 0.4f)
+                {
+                    trueViewLocal = midEyeLocal;
+                    measuredFromRig = true;
+                }
+            }
+            if (!measuredFromRig && _head != null)
+            {
+                Vector3 headLocal = transform.InverseTransformPoint(_head.position);
+                if (headLocal.y > 0.4f)
+                {
+                    // Only trust manifest.viewPosition if it actually sits near the live Head bone
+                    if (Mathf.Abs(trueViewLocal.y - headLocal.y) > 0.22f)
+                    {
+                        trueViewLocal = new Vector3(headLocal.x, headLocal.y + 0.085f, headLocal.z + 0.075f);
+                    }
+                    measuredFromRig = true;
+                }
+            }
+
+            float rawEyeHeight = measuredFromRig
+                ? (trueViewLocal.y - _avatarLowestFootY)
+                : (manifest.eyeHeight > 0.2f ? manifest.eyeHeight : trueViewLocal.y);
+            _avatarEyeHeight = Mathf.Max(0.5f, rawEyeHeight);
+
+            _avatarArmSpan = Mathf.Max(0.6f, manifest.armSpan > 0.4f ? manifest.armSpan : _avatarEyeHeight);
             if (_leftHand != null && _rightHand != null)
             {
                 float measured = Vector3.Distance(_leftHand.position, _rightHand.position);
@@ -414,12 +463,12 @@ namespace VRC2BeatSaber.IK
 
             if (_hips != null)
             {
-                _avatarHipHeight = Mathf.Max(0.25f, transform.InverseTransformPoint(_hips.position).y);
+                _avatarHipHeight = Mathf.Max(0.25f, transform.InverseTransformPoint(_hips.position).y - _avatarLowestFootY);
             }
 
             if (_head != null)
             {
-                Vector3 viewWorld = transform.TransformPoint(manifest.viewPosition.ToVector3());
+                Vector3 viewWorld = transform.TransformPoint(trueViewLocal);
                 _headToViewLocal = _head.InverseTransformPoint(viewWorld);
                 _headRestOffset = Quaternion.Inverse(transform.rotation) * _head.rotation;
             }
@@ -428,45 +477,24 @@ namespace VRC2BeatSaber.IK
                 _neckRestOffset = Quaternion.Inverse(transform.rotation) * _neck.rotation;
             }
 
-            // Rig-agnostic T-pose saber hand alignment & finger curl setup.
-            // Measures actual finger knuckles (index/middle/little/thumb) so in T-pose:
-            //   +Z_ctrl = fingers / saber pointing outward along the extended arms (-X left, +X right)
-            //   +Y_ctrl = pinky -> index (thumb side up)
-            //   +X_ctrl = left palm normal / right back-of-hand
-            // Also measures wrist-to-palm distance so the saber handle sits inside the closed palm!
-            SetupHandAndFingers(_leftHand, _leftLowerArm, true, out _leftHandRestOffset, out _leftWristToPalmDist, _leftFingers);
-            SetupHandAndFingers(_rightHand, _rightLowerArm, false, out _rightHandRestOffset, out _rightWristToPalmDist, _rightFingers);
+            // Rig-agnostic T-pose sword/saber hand grip & finger curl setup (Media 2 / Media 3 grip!):
+            // Closed fist wraps cleanly around the cylindrical Beat Saber handle with thumb/index at emitter.
+            SetupHandAndFingers(_leftHand, _leftLowerArm, true, out _leftHandRestOffset, out _leftPalmCenterLocal, out _leftWristToPalmDist, _leftFingers);
+            SetupHandAndFingers(_rightHand, _rightLowerArm, false, out _rightHandRestOffset, out _rightPalmCenterLocal, out _rightWristToPalmDist, _rightFingers);
 
             if (_leftFoot != null)
             {
                 Vector3 lp = transform.InverseTransformPoint(_leftFoot.position);
                 _leftFootRestX = lp.x;
-                _leftFootRestY = Mathf.Max(0.02f, lp.y);
+                _leftFootRestY = Mathf.Max(0.02f, lp.y - _avatarLowestFootY);
                 _leftFootRestOffset = Quaternion.Inverse(transform.rotation) * _leftFoot.rotation;
             }
             if (_rightFoot != null)
             {
                 Vector3 rp = transform.InverseTransformPoint(_rightFoot.position);
                 _rightFootRestX = rp.x;
-                _rightFootRestY = Mathf.Max(0.02f, rp.y);
+                _rightFootRestY = Mathf.Max(0.02f, rp.y - _avatarLowestFootY);
                 _rightFootRestOffset = Quaternion.Inverse(transform.rotation) * _rightFoot.rotation;
-            }
-
-            // Compute exact lowest sole Y in local avatar space so feet/shoes rest flush on Beat Saber floor (y = 0)
-            float minLocalY = float.MaxValue;
-            foreach (var r in GetComponentsInChildren<Renderer>(true))
-            {
-                if (r == null || !r.enabled) continue;
-                Vector3 localMin = transform.InverseTransformPoint(r.bounds.min);
-                if (localMin.y < minLocalY) minLocalY = localMin.y;
-            }
-            if (minLocalY < 0.5f && minLocalY > -0.5f)
-            {
-                _avatarLowestFootY = minLocalY;
-            }
-            else
-            {
-                _avatarLowestFootY = 0f;
             }
         }
 
@@ -739,9 +767,10 @@ namespace VRC2BeatSaber.IK
             AppliedScale = scale;
             transform.localScale = Vector3.one * scale;
 
-            // Auto-level floor: compensates any root/sole offset so shoes/paws rest flush on y = 0.00m
-            float autoFloorY = -_avatarLowestFootY * scale;
-            float floorY = autoFloorY + (cfg != null ? cfg.FloorOffset : 0f);
+            // Beat Saber world floor is y = 0 + FloorOffset; shift avatar root by -_avatarLowestFootY * scale
+            // so the soles sit flush on worldFloorY (and all sole-relative bone heights align with 0 double-counting!).
+            float worldFloorY = cfg != null ? cfg.FloorOffset : 0f;
+            float rootY = worldFloorY - _avatarLowestFootY * scale;
 
             // 2. Smooth body yaw from head
             Vector3 headFwd = headRot * Vector3.forward;
@@ -772,7 +801,7 @@ namespace VRC2BeatSaber.IK
             Vector3 targetHeadWorld = headPos - viewOffsetWorld;
             float crouchDelta = Mathf.Clamp(refEyeH - headPos.y, 0f, 0.85f);
 
-            Vector3 rootPos = new Vector3(targetHeadWorld.x, floorY, targetHeadWorld.z);
+            Vector3 rootPos = new Vector3(targetHeadWorld.x, rootY, targetHeadWorld.z);
             rootPos -= (bodyYawRot * Vector3.forward) * (0.04f + crouchDelta * 0.14f);
 
             transform.position = rootPos;
@@ -804,7 +833,7 @@ namespace VRC2BeatSaber.IK
             if (_hips != null)
             {
                 float targetHipY = Mathf.Max(0.25f * scale, _avatarHipHeight * scale - crouchDelta * 0.85f);
-                _hips.position = new Vector3(rootPos.x, floorY + targetHipY, rootPos.z);
+                _hips.position = new Vector3(rootPos.x, worldFloorY + targetHipY, rootPos.z);
             }
 
             float leanPitch = Mathf.Clamp(crouchDelta * 32f, 0f, 28f);
@@ -851,34 +880,40 @@ namespace VRC2BeatSaber.IK
                 cfg != null ? cfg.HandUpOffset : 0f,
                 cfg != null ? cfg.HandForwardOffset : 0f);
 
-            // Shift wrist backward to center the closed fist directly onto the Beat Saber saber handle
-            // (0° pitch so the fist runs cleanly parallel to the handle with zero gap!).
+            // Beat Saber Saber handle geometry: controller/saber pivot (handlePos) is at the EMITTER (z = 0),
+            // and the visual red/blue handle cylinder extends backward to z = -0.15m (center at z = -0.075m).
+            // Locking the hollow of the closed fist (_leftPalmCenterLocal) onto the exact handle center
+            // guarantees zero gap and exact Media 2 / Media 3 sword-grip placement at any rotation/scale!
             bool alignPalm = handsTracked && (cfg == null || cfg.AlignPalmToSaber);
-            if (alignPalm)
-            {
-                extraHandL += new Vector3(-0.014f * scale, 0.004f * scale, -_leftWristToPalmDist * scale * 0.82f);
-                extraHandR += new Vector3(0.014f * scale, 0.004f * scale, -_rightWristToPalmDist * scale * 0.82f);
-            }
-
             float handRoll = cfg != null ? cfg.HandRollOffset : 0f;
             float handPitch = cfg != null ? cfg.HandPitchOffset : 0f;
 
             Quaternion leftTargetRot = leftRot * Quaternion.Euler(_manifest.leftHandRotationEuler.ToVector3()) * Quaternion.Euler(handPitch, 0f, handRoll);
             Quaternion rightTargetRot = rightRot * Quaternion.Euler(_manifest.rightHandRotationEuler.ToVector3()) * Quaternion.Euler(handPitch, 0f, -handRoll);
 
-            Vector3 leftTargetPos = leftPos + leftTargetRot * (_manifest.leftHandOffset.ToVector3() + extraHandL);
-            Vector3 rightTargetPos = rightPos + rightTargetRot * (_manifest.rightHandOffset.ToVector3() + extraHandR);
+            Quaternion desiredLeftHandRot = leftTargetRot * _leftHandRestOffset;
+            Quaternion desiredRightHandRot = rightTargetRot * _rightHandRestOffset;
+
+            Vector3 leftHandleCenter = leftPos + leftTargetRot * (_manifest.leftHandOffset.ToVector3() + extraHandL + (alignPalm ? new Vector3(0f, 0f, -0.075f) : Vector3.zero));
+            Vector3 rightHandleCenter = rightPos + rightTargetRot * (_manifest.rightHandOffset.ToVector3() + extraHandR + (alignPalm ? new Vector3(0f, 0f, -0.075f) : Vector3.zero));
+
+            Vector3 leftTargetPos = alignPalm
+                ? leftHandleCenter - desiredLeftHandRot * (_leftPalmCenterLocal * (scale * armScale))
+                : leftHandleCenter;
+            Vector3 rightTargetPos = alignPalm
+                ? rightHandleCenter - desiredRightHandRot * (_rightPalmCenterLocal * (scale * armScale))
+                : rightHandleCenter;
 
             Vector3 leftElbowPole = rootPos + bodyYawRot * new Vector3(-0.65f * scale, 0.85f * scale, -0.55f * scale);
             Vector3 rightElbowPole = rootPos + bodyYawRot * new Vector3(0.65f * scale, 0.85f * scale, -0.55f * scale);
 
             SolveTwoBoneIK(_leftUpperArm, _leftLowerArm, _leftHand, leftTargetPos, leftElbowPole);
             if (_leftHand != null)
-                _leftHand.rotation = leftTargetRot * _leftHandRestOffset;
+                _leftHand.rotation = desiredLeftHandRot;
 
             SolveTwoBoneIK(_rightUpperArm, _rightLowerArm, _rightHand, rightTargetPos, rightElbowPole);
             if (_rightHand != null)
-                _rightHand.rotation = rightTargetRot * _rightHandRestOffset;
+                _rightHand.rotation = desiredRightHandRot;
 
             // 7b. Close fingers naturally around the Beat Saber saber handles (or relaxed curl in FPFC)
             float gripAmount;
@@ -898,9 +933,9 @@ namespace VRC2BeatSaber.IK
             ApplyFingerGrip(_rightFingers, gripAmount);
 
             // 8. Grounded procedural legs + 0-GC alternating walk/stepping animation!
-            Vector3 idealLeftFoot = new Vector3(rootPos.x, floorY + _leftFootRestY * scale, rootPos.z)
+            Vector3 idealLeftFoot = new Vector3(rootPos.x, worldFloorY + _leftFootRestY * scale, rootPos.z)
                                     + bodyYawRot * new Vector3(_leftFootRestX * scale, 0f, 0f);
-            Vector3 idealRightFoot = new Vector3(rootPos.x, floorY + _rightFootRestY * scale, rootPos.z)
+            Vector3 idealRightFoot = new Vector3(rootPos.x, worldFloorY + _rightFootRestY * scale, rootPos.z)
                                      + bodyYawRot * new Vector3(_rightFootRestX * scale, 0f, 0f);
 
             bool enableWalk = cfg == null || cfg.EnableWalkAnimation;
@@ -916,7 +951,7 @@ namespace VRC2BeatSaber.IK
             if (enableWalk)
             {
                 UpdateProceduralWalk(
-                    rootPos, floorY, scale, dt,
+                    rootPos, worldFloorY, scale, dt,
                     idealLeftFoot, idealRightFoot,
                     out leftFootTarget, out rightFootTarget,
                     out leftFootYaw, out rightFootYaw,
@@ -963,27 +998,26 @@ namespace VRC2BeatSaber.IK
             if (cfg == null || cfg.EnableEyeBlink)
                 UpdateEyeBlink(Time.deltaTime);
 
-            // 10. Step VRChat PhysBones AFTER IK (passing exact floorY so the tail brushes/slides on the floor!)
+            // 10. Step VRChat PhysBones AFTER IK (passing exact worldFloorY so the tail brushes/slides on the floor!)
             if (_physBones != null)
-                _physBones.StepSimulation(Time.deltaTime, floorY);
+                _physBones.StepSimulation(Time.deltaTime, worldFloorY);
         }
 
         private float ComputeTargetScale(PluginConfig cfg)
         {
             if (cfg == null) return 1.0f;
             float manual = Mathf.Clamp(cfg.ManualScale, 0.4f, 2.5f);
-            string mode = cfg.CalibrationMode ?? "Height";
+            string mode = cfg.CalibrationMode ?? "Auto";
 
-            // Both Height and ArmSpan modes keep body height matched to the player's real eye height
-            // (ArmSpan adjusts ArmScaleMultiplier so arms match T-pose reach without making the body giant!).
-            if (mode.Equals("ArmSpan", StringComparison.OrdinalIgnoreCase) ||
-                (mode.Equals("Height", StringComparison.OrdinalIgnoreCase) && cfg.AutoHeightScale))
+            // "Manual" / "Manuel" uses manual scale directly; "Auto" (and legacy "Height"/"ArmSpan") scales to real player height.
+            if (mode.Equals("Manual", StringComparison.OrdinalIgnoreCase) ||
+                mode.Equals("Manuel", StringComparison.OrdinalIgnoreCase))
             {
-                float ratio = Mathf.Clamp(cfg.CalibratedPlayerHeight / Mathf.Max(0.5f, _avatarEyeHeight), 0.5f, 2.0f);
-                return ratio * manual;
+                return manual;
             }
 
-            return manual;
+            float ratio = Mathf.Clamp(cfg.CalibratedPlayerHeight / Mathf.Max(0.5f, _avatarEyeHeight), 0.5f, 2.0f);
+            return ratio * manual;
         }
 
         private bool TryGetTrackingPose(
@@ -1000,15 +1034,27 @@ namespace VRC2BeatSaber.IK
             rightRot = Quaternion.identity;
             handsTracked = false;
 
-            // Priority 1: Beat Saber Gameplay PlayerTransforms
+            // Priority 1: Beat Saber Gameplay (uses real in-game Saber handles from SaberManager when available!)
             if (_playerTransforms != null)
             {
                 headPos = _playerTransforms.headWorldPos;
                 headRot = _playerTransforms.headWorldRot;
-                leftPos = _playerTransforms.leftHandPseudoLocalPos;
-                leftRot = _playerTransforms.leftHandPseudoLocalRot;
-                rightPos = _playerTransforms.rightHandPseudoLocalPos;
-                rightRot = _playerTransforms.rightHandPseudoLocalRot;
+
+                if (_saberManager != null && _saberManager.leftSaber != null && _saberManager.rightSaber != null)
+                {
+                    leftPos = _saberManager.leftSaber.handlePos;
+                    leftRot = _saberManager.leftSaber.transform.rotation;
+                    rightPos = _saberManager.rightSaber.handlePos;
+                    rightRot = _saberManager.rightSaber.transform.rotation;
+                }
+                else
+                {
+                    leftPos = _playerTransforms.leftHandPseudoLocalPos;
+                    leftRot = _playerTransforms.leftHandPseudoLocalRot;
+                    rightPos = _playerTransforms.rightHandPseudoLocalPos;
+                    rightRot = _playerTransforms.rightHandPseudoLocalRot;
+                }
+
                 handsTracked = AreHandsActive(headPos, leftPos, rightPos);
                 return true;
             }
@@ -1084,12 +1130,14 @@ namespace VRC2BeatSaber.IK
             Transform lowerArm,
             bool isLeft,
             out Quaternion handRestOffset,
+            out Vector3 palmCenterLocal,
             out float wristToPalmDist,
             List<FingerBoneData> outFingers)
         {
             outFingers.Clear();
             handRestOffset = Quaternion.identity;
-            wristToPalmDist = 0.075f;
+            palmCenterLocal = new Vector3(0f, 0.055f, 0f);
+            wristToPalmDist = 0.06f;
             if (hand == null) return;
 
             Transform FindFingerRoot(params string[] keywords)
@@ -1158,11 +1206,21 @@ namespace VRC2BeatSaber.IK
             Vector3 thumbSideUp = Vector3.ProjectOnPlane(rawUp, fingerDir);
             thumbSideUp = thumbSideUp.sqrMagnitude > 0.0001f ? thumbSideUp.normalized : transform.forward;
 
-            // 3. Rig-agnostic T-pose controller basis -> hand rest offset
-            Quaternion tposeCtrlRot = Quaternion.LookRotation(fingerDir, thumbSideUp);
-            handRestOffset = Quaternion.Inverse(tposeCtrlRot) * hand.rotation;
+            // 3. Rig-agnostic sword / Beat Saber grip basis (Media 2 & Media 3 grip!):
+            //    When gripping a cylindrical saber handle, the saber blade exits out the thumb/index side
+            //    angled ~42° from the wrist->knuckles line toward thumbSideUp, while the 4 curled fingers
+            //    wrap cleanly around the cylinder and palms face inward (+X left, -X right)!
+            const float gripRad = 42f * Mathf.Deg2Rad;
+            float cosG = Mathf.Cos(gripRad);
+            float sinG = Mathf.Sin(gripRad);
+            Vector3 saberBladeOnHand = (fingerDir * cosG + thumbSideUp * sinG).normalized;
+            Vector3 saberUpOnHand = (-fingerDir * sinG + thumbSideUp * cosG).normalized;
 
-            // 4. Measure wrist-to-palm CENTER distance in unscaled avatar units (~58% of wrist->knuckle distance)
+            Quaternion tposeSaberRot = Quaternion.LookRotation(saberBladeOnHand, saberUpOnHand);
+            handRestOffset = Quaternion.Inverse(tposeSaberRot) * hand.rotation;
+
+            // 4. Measure exact wrist-to-palm-hollow vector in hand-local space so the closed fist
+            //    locks dead-center onto the Beat Saber handle at any rotation & scale!
             float rootScale = Mathf.Max(0.001f, transform.lossyScale.y);
             if (middleRoot != null)
             {
@@ -1176,10 +1234,15 @@ namespace VRC2BeatSaber.IK
             }
 
             // 5. Compute exact palm normal & rig-agnostic local curl axes for every finger phalanx!
-            // In Beat Saber controller space: left palm = +X_ctrl, right palm = -X_ctrl.
+            // Cross(thumbSideUp, fingerDir) == +palmNormal on Left hand, -palmNormal on Right hand.
             Vector3 ctrlRight = Vector3.Cross(thumbSideUp, fingerDir).normalized;
             Vector3 palmNormal = isLeft ? ctrlRight : -ctrlRight;
             Vector3 mainCurlAxisWorld = Vector3.Cross(fingerDir, palmNormal).normalized;
+
+            Vector3 palmCenterWorld = hand.position
+                + fingerDir * (wristToPalmDist * rootScale)
+                + palmNormal * (0.026f * rootScale);
+            palmCenterLocal = hand.InverseTransformPoint(palmCenterWorld);
 
             void AddFingerChain(Transform rootBone, float proxDeg, float interDeg, float distDeg, Vector3 curlAxisWorld)
             {
@@ -1203,11 +1266,11 @@ namespace VRC2BeatSaber.IK
                 }
             }
 
-            // 4 main fingers wrap tightly around the saber handle
-            AddFingerChain(indexRoot,  68f, 80f, 55f, mainCurlAxisWorld);
-            AddFingerChain(middleRoot, 74f, 84f, 58f, mainCurlAxisWorld);
-            AddFingerChain(ringRoot,   78f, 86f, 60f, mainCurlAxisWorld);
-            AddFingerChain(littleRoot, 82f, 88f, 62f, mainCurlAxisWorld);
+            // 4 main fingers wrap tightly around the cylindrical saber handle (matches Media 2 & Media 3!)
+            AddFingerChain(indexRoot,  78f, 92f, 64f, mainCurlAxisWorld);
+            AddFingerChain(middleRoot, 84f, 96f, 68f, mainCurlAxisWorld);
+            AddFingerChain(ringRoot,   88f, 98f, 70f, mainCurlAxisWorld);
+            AddFingerChain(littleRoot, 92f, 100f, 72f, mainCurlAxisWorld);
 
             // Thumb curls inward toward palm & slightly across the index finger
             if (thumbRoot != null)
