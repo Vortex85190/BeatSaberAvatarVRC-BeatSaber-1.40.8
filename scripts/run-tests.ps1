@@ -161,6 +161,16 @@ try {
     Assert-Near "ResolveFloorSlide leaves tip above floor unchanged" $unchanged.y 0.30 0.001
 
     # ------------------------------------------------------------------
+    # Test 5c: AvatarIKController.EvaluateStepArc (procedural walk step curve)
+    # ------------------------------------------------------------------
+    $ikType = $bsAsm.GetType("VRC2BeatSaber.IK.AvatarIKController")
+    $evalStep = $ikType.GetMethod("EvaluateStepArc", [System.Reflection.BindingFlags]"NonPublic,Static")
+    Assert-True "AvatarIKController.EvaluateStepArc method found" ($null -ne $evalStep)
+    Assert-Near "EvaluateStepArc(0.0, 0.10) == 0.0" ([float]$evalStep.Invoke($null, @([float]0.0, [float]0.10))) 0.0 0.0001
+    Assert-Near "EvaluateStepArc(0.5, 0.10) == 0.10 (apex)" ([float]$evalStep.Invoke($null, @([float]0.5, [float]0.10))) 0.10 0.0001
+    Assert-Near "EvaluateStepArc(1.0, 0.10) == 0.0" ([float]$evalStep.Invoke($null, @([float]1.0, [float]0.10))) 0.0 0.0001
+
+    # ------------------------------------------------------------------
     # Test 6: Unity Plugin ReadYamlCurve direct execution on Skylar Avatar.unity
     # ------------------------------------------------------------------
     if ((Test-Path $unityVerifyDll) -and (Test-Path $SkylarScene)) {

@@ -158,7 +158,7 @@ namespace VRC2BeatSaber.Avatar
                 Mirror.SetAvatarTarget(CurrentAvatar?.RootObject?.transform);
                 Mirror.SetKeepInMainMenu(PluginConfig.Instance != null && PluginConfig.Instance.ShowMenuMirrorPreview);
             }
-            MiniaturePreview?.RefreshPreview(CurrentAvatar);
+            MiniaturePreview?.RefreshPreview(CurrentAvatar, forceRebuild: true);
             OnAvatarChanged?.Invoke();
         }
 
@@ -231,6 +231,9 @@ namespace VRC2BeatSaber.Avatar
 
         private void UnloadCurrent()
         {
+            // Clear miniature preview BEFORE AssetBundle.Unload(true) so its meshes/materials
+            // are never left dangling or invisible after "Recharger la liste"!
+            MiniaturePreview?.ClearPreview();
             if (CurrentAvatar != null)
             {
                 CurrentAvatar.Dispose();

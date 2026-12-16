@@ -46,6 +46,7 @@
         <slider-setting text="Échelle longueur / largeur bras" value="ArmScaleMultiplier" min="0.75" max="1.35" increment="0.02" apply-on-change="true" />
         <slider-setting text="Décalage Sol (m)" value="FloorOffset" min="-0.30" max="0.30" increment="0.01" apply-on-change="true" />
         <slider-setting text="Décalage Corps Avant / Arrière (m)" value="HeadZOffset" min="-0.20" max="0.15" increment="0.01" apply-on-change="true" />
+        <toggle-setting text="Animation de marche des jambes" value="EnableWalkAnimation" apply-on-change="true" />
         <toggle-setting text="Aligner la paume sur la poignée du sabre" value="AlignPalmToSaber" apply-on-change="true" />
         <toggle-setting text="Fermer les mains sur les sabres" value="CloseHandsOnSabers" apply-on-change="true" />
         <slider-setting text="Fermeture des doigts" value="FingerGripStrength" min="0" max="1.25" increment="0.05" apply-on-change="true" />

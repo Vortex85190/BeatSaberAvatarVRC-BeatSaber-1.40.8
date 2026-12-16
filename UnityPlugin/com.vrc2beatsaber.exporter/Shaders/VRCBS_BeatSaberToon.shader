@@ -110,6 +110,7 @@ Shader "VRCBS/BeatSaberToon"
                 float3 worldTangent : TEXCOORD3;
                 float3 worldBitangent : TEXCOORD4;
                 float2 uvEm : TEXCOORD5;
+                half3 vertexAmbient : TEXCOORD6;
                 UNITY_VERTEX_INPUT_INSTANCE_ID
                 UNITY_VERTEX_OUTPUT_STEREO
             };
@@ -134,6 +135,8 @@ Shader "VRCBS/BeatSaberToon"
                 o.worldNormal = wNormal;
                 o.worldTangent = wTangent;
                 o.worldBitangent = wBitangent;
+                // Evaluate ambient spherical harmonics per-vertex instead of per-pixel for VR FPS!
+                o.vertexAmbient = max(ShadeSH9(half4(wNormal, 1.0)), half3(_MinLight, _MinLight, _MinLight));
                 return o;
             }
 
@@ -148,50 +151,56 @@ Shader "VRCBS/BeatSaberToon"
                     clip(tex.a - _Cutoff);
                 }
 
-                // Tangent-space normal mapping (safe even with default flat bump)
-                half3 tNormal = UnpackScaleNormal(tex2D(_BumpMap, i.uv), _BumpScale);
-                float3 wN = normalize(i.worldNormal) * (facing >= 0 ? 1.0 : -1.0);
-                float3 wT = normalize(i.worldTangent);
-                float3 wB = normalize(i.worldBitangent);
-                float3 N = normalize(wT * tNormal.x + wB * tNormal.y + wN * tNormal.z);
+                // Skip bump texture lookup & TBN math when _BumpScale is 0
+                half3 wN = normalize(i.worldNormal) * (facing >= 0 ? 1.0h : -1.0h);
+                half3 N = wN;
+                UNITY_BRANCH
+                if (_BumpScale > 0.001h)
+                {
+                    half3 tNormal = UnpackScaleNormal(tex2D(_BumpMap, i.uv), _BumpScale);
+                    half3 wT = normalize(i.worldTangent);
+                    half3 wB = normalize(i.worldBitangent);
+                    N = normalize(wT * tNormal.x + wB * tNormal.y + wN * tNormal.z);
+                }
 
-                float3 V = normalize(_WorldSpaceCameraPos - i.worldPos);
+                half3 V = normalize(_WorldSpaceCameraPos - i.worldPos);
 
-                // Combine Beat Saber directional light with a gentle front-top studio fallback
-                // so furry avatars stay clearly readable even in dark Beat Saber environments.
-                float3 L = _WorldSpaceLightPos0.xyz;
-                float lightLen = length(L);
-                float3 studioDir = normalize(float3(0.35, 0.85, -0.4));
-                L = lightLen > 0.001 ? (L / lightLen) : studioDir;
+                // Combine Beat Saber directional light with compile-time constant studio fallback
+                half3 L = _WorldSpaceLightPos0.xyz;
+                half lightLen = length(L);
+                L = lightLen > 0.001h ? (L / lightLen) : half3(0.348h, 0.846h, -0.398h);
 
                 half3 dirColor = _LightColor0.rgb;
-                half dirLuma = dot(dirColor, half3(0.299, 0.587, 0.114));
-                half3 effectiveLight = dirLuma > 0.05 ? dirColor : half3(0.95, 0.96, 1.0);
+                half dirLuma = dot(dirColor, half3(0.299h, 0.587h, 0.114h));
+                half3 effectiveLight = dirLuma > 0.05h ? dirColor : half3(0.95h, 0.96h, 1.0h);
 
                 half ndotl = dot(N, L);
                 half toonRamp = smoothstep(_ShadowThreshold - _ShadowSmoothness, _ShadowThreshold + _ShadowSmoothness, ndotl);
 
-                half3 ambient = max(ShadeSH9(half4(N, 1.0)), half3(_MinLight, _MinLight, _MinLight));
-                half3 litColor = lerp(_ShadowColor.rgb * ambient, effectiveLight, toonRamp);
+                half3 litColor = lerp(_ShadowColor.rgb * i.vertexAmbient, effectiveLight, toonRamp);
                 litColor = max(litColor, _ShadowColor.rgb * _MinLight);
 
                 // Soft fur Fresnel rim light
                 half ndotv = saturate(dot(N, V));
-                half rim = pow(1.0 - ndotv, _RimPower) * _RimIntensity * (0.35 + 0.65 * toonRamp);
+                half rim = pow(1.0h - ndotv, _RimPower) * _RimIntensity * (0.35h + 0.65h * toonRamp);
 
                 // Lightweight Blinn-Phong specular
-                float3 H = normalize(L + V);
-                half specPow = lerp(8.0, 96.0, _Glossiness);
+                half3 H = normalize(L + V);
+                half specPow = lerp(8.0h, 96.0h, _Glossiness);
                 half spec = pow(saturate(dot(N, H)), specPow) * _SpecularIntensity * toonRamp;
 
-                // Emission
-                half3 emTex = tex2D(_EmissionMap, i.uvEm).rgb;
-                half3 emission = emTex * _EmissionColor.rgb * _EmissionStrength;
+                // Branch-skip emission texture lookup on non-emissive materials
+                half3 emission = 0;
+                UNITY_BRANCH
+                if (_EmissionStrength > 0.001h && dot(_EmissionColor.rgb, half3(1, 1, 1)) > 0.001h)
+                {
+                    emission = tex2D(_EmissionMap, i.uvEm).rgb * _EmissionColor.rgb * _EmissionStrength;
+                }
 
                 half3 finalRgb = tex.rgb * litColor * _Brightness + _RimColor.rgb * rim * tex.rgb + effectiveLight * spec + emission;
 
                 // Beat Saber uses framebuffer alpha as bloom mask on opaque objects.
-                half emLuma = saturate(dot(emission, half3(0.299, 0.587, 0.114)));
+                half emLuma = saturate(dot(emission, half3(0.299h, 0.587h, 0.114h)));
                 half bloomA = saturate(_BloomAlpha + emLuma * _EmissionBloom);
 
                 return fixed4(finalRgb, bloomA);
@@ -200,5 +209,5 @@ Shader "VRCBS/BeatSaberToon"
         }
     }
 
-    FallBack "Mobile/Diffuse"
+    FallBack Off
 }

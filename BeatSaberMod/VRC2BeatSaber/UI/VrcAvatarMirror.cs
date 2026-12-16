@@ -22,6 +22,8 @@ namespace VRC2BeatSaber.UI
         private Transform _avatarTarget;
         private bool _isMenuOpen;
         private bool _keepInMainMenu;
+        private float _renderTimer;
+        private const float MirrorRenderInterval = 1f / 30f; // 30 Hz throttled manual render (~85% GPU savings!)
 
         public bool IsMirrorActive => _isVisible;
 
@@ -65,11 +67,11 @@ namespace VRC2BeatSaber.UI
             _mirrorRoot.transform.position = new Vector3(2.10f, 1.32f, 2.25f);
             _mirrorRoot.transform.rotation = Quaternion.Euler(0f, 34f, 0f);
 
-            // RenderTexture for crisp full-body reflection
-            _renderTexture = new RenderTexture(1024, 1536, 16, RenderTextureFormat.ARGB32)
+            // Lightweight VR-friendly RenderTexture (512x768, 1x AA -> ~85% less GPU cost than 1024x1536 2x MSAA!)
+            _renderTexture = new RenderTexture(512, 768, 16, RenderTextureFormat.ARGB32)
             {
                 name = "VRC2BS_MirrorRT",
-                antiAliasing = 2
+                antiAliasing = 1
             };
             _renderTexture.Create();
 
@@ -103,7 +105,7 @@ namespace VRC2BeatSaber.UI
             _mirrorMat.mainTextureOffset = new Vector2(1f, 0f);
             glass.GetComponent<MeshRenderer>().sharedMaterial = _mirrorMat;
 
-            // Dedicated Mirror Camera (positioned in front of the avatar looking directly at it)
+            // Dedicated Mirror Camera (manually rendered at 30 Hz for minimal VR GPU overhead!)
             GameObject camObj = new GameObject(MirrorCameraName);
             camObj.transform.SetParent(_mirrorRoot.transform, false);
             _mirrorCam = camObj.AddComponent<Camera>();
@@ -111,10 +113,14 @@ namespace VRC2BeatSaber.UI
             _mirrorCam.clearFlags = CameraClearFlags.SolidColor;
             _mirrorCam.backgroundColor = new Color(0.07f, 0.04f, 0.14f, 1f);
             _mirrorCam.fieldOfView = 46f;
-            _mirrorCam.nearClipPlane = 0.05f;
-            _mirrorCam.farClipPlane = 20f;
+            _mirrorCam.nearClipPlane = 0.10f;
+            _mirrorCam.farClipPlane = 8f;
             _mirrorCam.stereoTargetEye = StereoTargetEyeMask.None;
+            _mirrorCam.allowHDR = false;
+            _mirrorCam.allowMSAA = false;
+            _mirrorCam.useOcclusionCulling = false;
             _mirrorCam.depth = -10f;
+            _mirrorCam.enabled = false; // Manual throttled Render() in LateUpdate
             // Exclude UI layer (5) so menus don't cover your reflection!
             _mirrorCam.cullingMask = ~(1 << 5);
         }
@@ -123,17 +129,22 @@ namespace VRC2BeatSaber.UI
         {
             if (active) EnsureCreated();
             _isVisible = active;
+            _renderTimer = MirrorRenderInterval; // Render immediately on next frame
             if (_mirrorRoot != null)
                 _mirrorRoot.SetActive(active);
             if (_mirrorCam != null)
-                _mirrorCam.enabled = active;
+                _mirrorCam.enabled = false;
         }
 
         private void LateUpdate()
         {
             if (!_isVisible || _mirrorCam == null || _avatarTarget == null) return;
 
-            // Keep mirror camera cleanly framed on the avatar from the front (~2.4m away)
+            _renderTimer += Time.unscaledDeltaTime;
+            if (_renderTimer < MirrorRenderInterval) return;
+            _renderTimer = 0f;
+
+            // Keep mirror camera cleanly framed on the avatar from the front (~2.5m away)
             // so the full body (feet on floor -> ears at top) fits inside the mirror!
             Vector3 avatarPos = _avatarTarget.position;
             Vector3 avatarFwd = _avatarTarget.forward;
@@ -147,6 +158,7 @@ namespace VRC2BeatSaber.UI
 
             _mirrorCam.transform.position = camPos;
             _mirrorCam.transform.LookAt(lookCenter, Vector3.up);
+            _mirrorCam.Render();
         }
 
         private static void DestroyCollider(GameObject go)

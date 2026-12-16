@@ -15,6 +15,7 @@ namespace VRC2BeatSaber.Audio
     {
         private const int SampleRate = 16000;
         private const int AnalysisWindow = 256;
+        private const float MicSampleInterval = 1f / 30f; // 30 Hz audio sampling avoids 90-144 Hz audio-thread stalls!
 
         private SkinnedMeshRenderer _faceRenderer;
         private Transform _jawBone;
@@ -33,6 +34,10 @@ namespace VRC2BeatSaber.Audio
         private bool _micRunning;
         private readonly float[] _samples = new float[AnalysisWindow];
 
+        private float _sampleTimer;
+        private float _targetNorm;
+        private float _targetZcr;
+        private bool _mouthDirty = true;
         private float _curAa, _curOh, _curOu, _curIh, _curEe, _curCh;
         private float _smoothedLevel;
 
@@ -194,59 +199,68 @@ namespace VRC2BeatSaber.Audio
 
             if (!_micRunning)
             {
-                ResetMouth();
+                if (_mouthDirty) ResetMouth();
                 return;
             }
-
-            int micPos = Microphone.GetPosition(_activeDevice);
-            if (micPos < 0 || _micClip == null) return;
-
-            int startPos = micPos - AnalysisWindow;
-            if (startPos < 0) startPos += _micClip.samples;
-
-            if (!_micClip.GetData(_samples, startPos))
-                return;
-
-            // Compute RMS amplitude and Zero-Crossing Rate (ZCR) for natural vowel differentiation
-            float sumSq = 0f;
-            int zeroCrossings = 0;
-            float prev = _samples[0];
-            for (int i = 0; i < AnalysisWindow; i++)
-            {
-                float s = _samples[i];
-                sumSq += s * s;
-                if ((s >= 0f && prev < 0f) || (s < 0f && prev >= 0f))
-                    zeroCrossings++;
-                prev = s;
-            }
-
-            float rms = Mathf.Sqrt(sumSq / AnalysisWindow);
-            float threshold = cfg != null ? Mathf.Clamp(cfg.LipSyncThreshold, 0.001f, 0.2f) : 0.012f;
-            float sensitivity = cfg != null ? Mathf.Clamp(cfg.LipSyncSensitivity, 0.5f, 8.0f) : 2.2f;
-
-            float norm = rms > threshold ? Mathf.Clamp01((rms - threshold) * sensitivity * 8.5f) : 0f;
-            float zcr = (float)zeroCrossings / AnalysisWindow; // ~0.04..0.12 = low vowels (O/U/A), >0.18 = high vowels/sibilants (E/I/S/CH)
 
             float dt = Time.deltaTime;
+            _sampleTimer += dt;
+            if (_sampleTimer >= MicSampleInterval)
+            {
+                _sampleTimer = 0f;
+                int micPos = Microphone.GetPosition(_activeDevice);
+                if (micPos >= 0 && _micClip != null)
+                {
+                    int startPos = micPos - AnalysisWindow;
+                    if (startPos < 0) startPos += _micClip.samples;
+
+                    if (_micClip.GetData(_samples, startPos))
+                    {
+                        float sumSq = 0f;
+                        int zeroCrossings = 0;
+                        float prev = _samples[0];
+                        for (int i = 0; i < AnalysisWindow; i++)
+                        {
+                            float s = _samples[i];
+                            sumSq += s * s;
+                            if ((s >= 0f && prev < 0f) || (s < 0f && prev >= 0f))
+                                zeroCrossings++;
+                            prev = s;
+                        }
+
+                        float rms = Mathf.Sqrt(sumSq / AnalysisWindow);
+                        float threshold = cfg != null ? Mathf.Clamp(cfg.LipSyncThreshold, 0.001f, 0.2f) : 0.012f;
+                        float sensitivity = cfg != null ? Mathf.Clamp(cfg.LipSyncSensitivity, 0.5f, 8.0f) : 2.2f;
+
+                        _targetNorm = rms > threshold ? Mathf.Clamp01((rms - threshold) * sensitivity * 8.5f) : 0f;
+                        _targetZcr = (float)zeroCrossings / AnalysisWindow;
+                    }
+                }
+            }
+
+            // Skip all GPU blendshape uploads when mouth is already completely silent & closed!
+            if (_targetNorm <= 0.001f && _smoothedLevel <= 0.002f && !_mouthDirty)
+                return;
+
             float attack = 1f - Mathf.Exp(-24f * dt);
             float release = 1f - Mathf.Exp(-14f * dt);
-            _smoothedLevel = Mathf.Lerp(_smoothedLevel, norm, norm > _smoothedLevel ? attack : release);
+            _smoothedLevel = Mathf.Lerp(_smoothedLevel, _targetNorm, _targetNorm > _smoothedLevel ? attack : release);
 
             float targetAa = 0f, targetOh = 0f, targetOu = 0f, targetIh = 0f, targetEe = 0f, targetCh = 0f;
             if (_smoothedLevel > 0.02f)
             {
-                if (zcr < 0.08f)
+                if (_targetZcr < 0.08f)
                 {
                     targetOh = _smoothedLevel * 0.85f;
                     targetOu = _smoothedLevel * 0.45f;
                     targetAa = _smoothedLevel * 0.30f;
                 }
-                else if (zcr < 0.16f)
+                else if (_targetZcr < 0.16f)
                 {
                     targetAa = _smoothedLevel * 1.0f;
                     targetOh = _smoothedLevel * 0.30f;
                 }
-                else if (zcr < 0.26f)
+                else if (_targetZcr < 0.26f)
                 {
                     targetEe = _smoothedLevel * 0.75f;
                     targetIh = _smoothedLevel * 0.55f;
@@ -267,6 +281,14 @@ namespace VRC2BeatSaber.Audio
             _curEe = Mathf.Lerp(_curEe, targetEe, blend);
             _curCh = Mathf.Lerp(_curCh, targetCh, blend);
 
+            float sumActive = _curAa + _curOh + _curOu + _curIh + _curEe + _curCh + _smoothedLevel;
+            if (sumActive < 0.003f)
+            {
+                ResetMouth();
+                return;
+            }
+
+            _mouthDirty = true;
             ApplyWeights();
         }
 
@@ -292,8 +314,9 @@ namespace VRC2BeatSaber.Audio
 
         private void ResetMouth()
         {
-            _curAa = _curOh = _curOu = _curIh = _curEe = _curCh = _smoothedLevel = 0f;
+            _curAa = _curOh = _curOu = _curIh = _curEe = _curCh = _smoothedLevel = _targetNorm = 0f;
             ApplyWeights();
+            _mouthDirty = false;
         }
 
         private static int FindIndex(Mesh mesh, string name)

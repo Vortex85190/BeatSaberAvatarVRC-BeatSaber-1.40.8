@@ -87,6 +87,7 @@ Shader "VRCBS/BeatSaberToonTransparent"
                 float2 uvEm : TEXCOORD1;
                 float3 worldPos : TEXCOORD2;
                 float3 worldNormal : TEXCOORD3;
+                half3 vertexAmbient : TEXCOORD4;
                 UNITY_VERTEX_INPUT_INSTANCE_ID
                 UNITY_VERTEX_OUTPUT_STEREO
             };
@@ -103,6 +104,7 @@ Shader "VRCBS/BeatSaberToonTransparent"
                 o.uvEm = TRANSFORM_TEX(v.uv, _EmissionMap);
                 o.worldPos = mul(unity_ObjectToWorld, v.vertex).xyz;
                 o.worldNormal = UnityObjectToWorldNormal(v.normal);
+                o.vertexAmbient = max(ShadeSH9(half4(o.worldNormal, 1.0)), half3(_MinLight, _MinLight, _MinLight));
                 return o;
             }
 
@@ -112,24 +114,28 @@ Shader "VRCBS/BeatSaberToonTransparent"
                 UNITY_SETUP_STEREO_EYE_INDEX_POST_VERTEX(i);
 
                 fixed4 tex = tex2D(_MainTex, i.uv) * _Color;
-                float3 N = normalize(i.worldNormal) * (facing >= 0 ? 1.0 : -1.0);
-                float3 V = normalize(_WorldSpaceCameraPos - i.worldPos);
+                half3 N = normalize(i.worldNormal) * (facing >= 0 ? 1.0h : -1.0h);
+                half3 V = normalize(_WorldSpaceCameraPos - i.worldPos);
 
-                float3 L = _WorldSpaceLightPos0.xyz;
-                float lightLen = length(L);
-                L = lightLen > 0.001 ? (L / lightLen) : normalize(float3(0.35, 0.85, -0.4));
+                half3 L = _WorldSpaceLightPos0.xyz;
+                half lightLen = length(L);
+                L = lightLen > 0.001h ? (L / lightLen) : half3(0.348h, 0.846h, -0.398h);
 
                 half3 dirColor = _LightColor0.rgb;
-                half dirLuma = dot(dirColor, half3(0.299, 0.587, 0.114));
-                half3 effectiveLight = dirLuma > 0.05 ? dirColor : half3(0.95, 0.96, 1.0);
+                half dirLuma = dot(dirColor, half3(0.299h, 0.587h, 0.114h));
+                half3 effectiveLight = dirLuma > 0.05h ? dirColor : half3(0.95h, 0.96h, 1.0h);
 
                 half ndotl = dot(N, L);
                 half toonRamp = smoothstep(_ShadowThreshold - _ShadowSmoothness, _ShadowThreshold + _ShadowSmoothness, ndotl);
-                half3 ambient = max(ShadeSH9(half4(N, 1.0)), half3(_MinLight, _MinLight, _MinLight));
-                half3 litColor = max(lerp(_ShadowColor.rgb * ambient, effectiveLight, toonRamp), _ShadowColor.rgb * _MinLight);
+                half3 litColor = max(lerp(_ShadowColor.rgb * i.vertexAmbient, effectiveLight, toonRamp), _ShadowColor.rgb * _MinLight);
 
-                half rim = pow(1.0 - saturate(dot(N, V)), _RimPower) * _RimIntensity;
-                half3 emission = tex2D(_EmissionMap, i.uvEm).rgb * _EmissionColor.rgb * _EmissionStrength;
+                half rim = pow(1.0h - saturate(dot(N, V)), _RimPower) * _RimIntensity;
+                half3 emission = 0;
+                UNITY_BRANCH
+                if (_EmissionStrength > 0.001h && dot(_EmissionColor.rgb, half3(1, 1, 1)) > 0.001h)
+                {
+                    emission = tex2D(_EmissionMap, i.uvEm).rgb * _EmissionColor.rgb * _EmissionStrength;
+                }
 
                 half3 finalRgb = tex.rgb * litColor * _Brightness + _RimColor.rgb * rim + emission;
                 return fixed4(finalRgb, tex.a);
@@ -138,5 +144,5 @@ Shader "VRCBS/BeatSaberToonTransparent"
         }
     }
 
-    FallBack "Transparent/Diffuse"
+    FallBack Off
 }

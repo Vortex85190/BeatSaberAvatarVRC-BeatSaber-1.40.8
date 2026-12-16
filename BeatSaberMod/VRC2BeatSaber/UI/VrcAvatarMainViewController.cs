@@ -144,6 +144,7 @@ namespace VRC2BeatSaber.UI
             NotifyPropertyChanged(nameof(AlignPalmToSaber));
             NotifyPropertyChanged(nameof(CloseHandsOnSabers));
             NotifyPropertyChanged(nameof(FingerGripStrength));
+            NotifyPropertyChanged(nameof(EnableWalkAnimation));
             NotifyPropertyChanged(nameof(EnableTailFloorCollider));
             NotifyPropertyChanged(nameof(TailPitchOffset));
             NotifyPropertyChanged(nameof(TailYawOffset));
@@ -412,6 +413,13 @@ namespace VRC2BeatSaber.UI
         {
             get => PluginConfig.Instance.FingerGripStrength;
             set { PluginConfig.Instance.FingerGripStrength = value; PluginConfig.Instance.Changed(); }
+        }
+
+        [UIValue("EnableWalkAnimation")]
+        public bool EnableWalkAnimation
+        {
+            get => PluginConfig.Instance.EnableWalkAnimation;
+            set { PluginConfig.Instance.EnableWalkAnimation = value; PluginConfig.Instance.Changed(); }
         }
 
         [UIValue("EnableLipSync")]

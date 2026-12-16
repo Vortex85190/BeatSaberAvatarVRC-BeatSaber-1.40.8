@@ -43,10 +43,9 @@ namespace VRC2BeatSaber.Physics
             public Vector3 localPitchAxis;   // Avatar Right axis expressed in bone local space
             public float boneLength;
 
-            // Pre-evaluated per-node VRChat curve parameters (0-GC in StepSimulation)
-            public float effPull;
+            // Pre-evaluated per-node VRChat curve parameters (0-GC & fast in StepSimulation)
+            public float effPullRate; // Precomputed -ln(1 - pullBase) * 60 -> avoids Mathf.Pow per bone per frame!
             public float effSpring;
-            public float effStiffness;
             public float effGravity;
             public float effGravityFalloff;
             public float effImmobile;
@@ -397,14 +396,20 @@ namespace VRC2BeatSaber.Physics
             }
 
             Quaternion limitRotOffset = Quaternion.Euler(pb.limitRotation.ToVector3());
+            bool isAdvanced = pb.integrationType == 1;
             for (int i = 0; i < nodes.Count; i++)
             {
                 var n = nodes[i];
                 float t = maxDepth > 0 ? Mathf.Clamp01((float)n.depth / maxDepth) : 0f;
 
-                n.effPull = Mathf.Clamp01(pb.pull * EvaluateCurve(pb.pullCurve, t));
+                float pull = Mathf.Clamp01(pb.pull * EvaluateCurve(pb.pullCurve, t));
+                float stiffness = Mathf.Clamp01(pb.stiffness * EvaluateCurve(pb.stiffnessCurve, t));
+                float pullBase = isAdvanced
+                    ? Mathf.Clamp(pull * 0.50f + stiffness * 0.35f, 0.02f, 0.95f)
+                    : Mathf.Clamp(pull * 0.45f + stiffness * 0.25f, 0.02f, 0.92f);
+                n.effPullRate = -Mathf.Log(1f - pullBase) * 60f;
+
                 n.effSpring = Mathf.Clamp01(pb.spring * EvaluateCurve(pb.springCurve, t));
-                n.effStiffness = Mathf.Clamp01(pb.stiffness * EvaluateCurve(pb.stiffnessCurve, t));
                 n.effGravity = pb.gravity * EvaluateCurve(pb.gravityCurve, t);
                 n.effGravityFalloff = Mathf.Clamp01(pb.gravityFalloff * EvaluateCurve(pb.gravityFalloffCurve, t));
                 n.effImmobile = Mathf.Clamp01(pb.immobile * EvaluateCurve(pb.immobileCurve, t));
@@ -484,7 +489,8 @@ namespace VRC2BeatSaber.Physics
             float wagVert = cfg != null ? Mathf.Clamp(cfg.TailWagVertical, 0f, 25f) : 4f;
 
             bool runVerlet = physEnabled && intensity > 0.001f;
-            float dtNorm = dt * 60f;
+            float clampedIntensity = Mathf.Clamp01(intensity);
+            bool fullIntensity = clampedIntensity >= 0.999f;
 
             // Update world collider transforms once per frame
             if (runVerlet && useColliders && _allColliders.Count > 0)
@@ -563,20 +569,15 @@ namespace VRC2BeatSaber.Physics
                         continue;
                     }
 
-                    // Per-node curve-evaluated VRChat parameters (0-GC)
-                    float pull = n.effPull;
+                    // Per-node precomputed VRChat parameters (0-GC, no Mathf.Pow per bone!)
                     float spring = Mathf.Clamp01(n.effSpring * intensity);
-                    float stiffness = n.effStiffness;
                     float immobile = n.effImmobile;
                     float gravity = n.effGravity * gravityScale * intensity;
 
                     float damping = isAdvanced
                         ? Mathf.Clamp01(Mathf.Lerp(0.18f, 0.95f, spring))
                         : Mathf.Clamp01(Mathf.Lerp(0.08f, 0.92f, spring));
-                    float pullBase = isAdvanced
-                        ? Mathf.Clamp(pull * 0.50f + stiffness * 0.35f, 0.02f, 0.95f)
-                        : Mathf.Clamp(pull * 0.45f + stiffness * 0.25f, 0.02f, 0.92f);
-                    float pullFactor = 1f - Mathf.Pow(1f - pullBase, dtNorm);
+                    float pullFactor = 1f - Mathf.Exp(-n.effPullRate * dt);
 
                     Vector3 boneOrigin = n.transform.position;
                     float worldScale = Mathf.Max(0.001f, n.transform.lossyScale.y);
@@ -678,8 +679,8 @@ namespace VRC2BeatSaber.Physics
                         }
                     }
 
-                    // Blend with intensity and apply rotation delta cleanly
-                    Vector3 finalDir = Vector3.Slerp(restDirWorld, dir, Mathf.Clamp01(intensity));
+                    // Blend with intensity (skip expensive Vector3.Slerp at 1.0x default intensity!)
+                    Vector3 finalDir = fullIntensity ? dir : Vector3.Slerp(restDirWorld, dir, clampedIntensity);
                     // Re-enforce floor clamp even after intensity blend so the tail NEVER dips under the floor!
                     Vector3 finalTip = boneOrigin + finalDir * worldLen;
                     if (useFloorCollider && chain.isTail)

@@ -31,12 +31,17 @@ namespace VRC2BeatSaber.UI
             RefreshPreview(activeAvatar);
         }
 
-        public void RefreshPreview(LoadedAvatarInstance activeAvatar)
+        public void ClearPreview()
+        {
+            ClearPreviewAvatar();
+        }
+
+        public void RefreshPreview(LoadedAvatarInstance activeAvatar, bool forceRebuild = false)
         {
             if (!_isMenuOpen) return;
 
             string file = activeAvatar?.Entry?.FileName ?? "";
-            if (file == _currentAvatarFile && _previewAvatar != null)
+            if (!forceRebuild && file == _currentAvatarFile && _previewAvatar != null)
                 return;
 
             ClearPreviewAvatar();
@@ -69,9 +74,21 @@ namespace VRC2BeatSaber.UI
                 foreach (var anim in _previewAvatar.GetComponentsInChildren<Animator>(true))
                     anim.enabled = false;
 
-                // Ensure all renderers are enabled & visible on default layer
+                // Optimize preview renderers for low GPU cost in VR menu
                 foreach (var r in _previewAvatar.GetComponentsInChildren<Renderer>(true))
+                {
                     r.enabled = true;
+                    r.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+                    r.receiveShadows = false;
+                    r.lightProbeUsage = UnityEngine.Rendering.LightProbeUsage.Off;
+                    r.reflectionProbeUsage = UnityEngine.Rendering.ReflectionProbeUsage.Off;
+                    r.motionVectorGenerationMode = MotionVectorGenerationMode.ForceNoMotion;
+                    if (r is SkinnedMeshRenderer smr)
+                    {
+                        smr.quality = SkinQuality.Bone2;
+                        smr.updateWhenOffscreen = false;
+                    }
+                }
 
                 // Normalize height to ~0.72m tall so any avatar (short or tall) fits nicely on the pedestal
                 float srcHeight = Mathf.Max(0.5f, activeAvatar.Manifest?.avatarHeight ?? 1.65f);

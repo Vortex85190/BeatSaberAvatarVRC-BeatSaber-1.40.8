@@ -14,8 +14,9 @@
 - **WHEN** in Gameplay, **THE SYSTEM SHALL** track head and hands via `PlayerTransforms`; **WHEN** in Menu, via `MenuPlayerController` (reflection-safe); with `UnityEngine.XR.InputDevices` + `Camera.main` fallback.
 - **WHEN** in FPFC or when controllers are inactive/stacked/at origin, **THE SYSTEM SHALL** place arms in a natural relaxed A-pose with gentle breathing instead of T-pose.
 - **THE SYSTEM SHALL** capture rig-agnostic T-pose hand rest alignment offsets directly from finger proximal knuckles (`index`, `middle`, `little`/`pinky`, `thumb`) so in T-pose `+Z` aligns with outward sabers along the extended arms and `+Y` aligns with thumb-side up (`pinky -> index`) on any Blender, Unity, or VRChat furry rig.
-- **WHEN** `AlignPalmToSaber` is enabled and hands are tracked, **THE SYSTEM SHALL** shift the wrist IK target backward along the saber axis by the measured palm-center distance (`~58%` of wrist-to-knuckles) and slightly outward/downward (`2.6cm`/`1.2cm`) with a natural `+18°` saber-grip pitch so the saber handle sits inside the center of the closed palm.
+- **WHEN** `AlignPalmToSaber` is enabled and hands are tracked, **THE SYSTEM SHALL** shift the wrist IK target backward to the palm center (`~82%` of measured palm-center distance, `1.4cm` outward, `0.4cm` up, `0°` extra pitch) so the closed fist wraps cleanly and parallel around the Beat Saber saber handle with zero angle mismatch.
 - **WHEN** `CloseHandsOnSabers` is enabled and hands are tracked, **THE SYSTEM SHALL** curl all 5 fingers (15 phalanges per hand, auto-discovered under `LeftHand`/`RightHand` with zero Unity re-export required) inward toward `palmNormal` using rig-agnostic local curl axes, scaled by `FingerGripStrength` (and apply a relaxed `0.22` curl in FPFC).
+- **WHEN** `EnableWalkAnimation` is true, **THE SYSTEM SHALL** drive a 0-GC alternating parabolic footstep animation whenever the player moves horizontally (`> 0.15m * scale`) or turns in place (`> 26°`), with velocity-lead target placement, knee lift, subtle foot pitch & hip bob, and a teleport snap guard (`> 1.2m`).
 - **THE SYSTEM SHALL** solve 2-bone analytical arms and grounded 2-bone legs applying each foot's captured rest orientation (`bodyYawRot * _leftFootRestOffset` / `_rightFootRestOffset`) so plantigrade and digitigrade feet stay flat and forward on any Blender/VRChat rig.
 
 ### R3. Automatic Floor Leveling & Timed VR Calibration
@@ -37,8 +38,12 @@
 - **WHEN** `EnableTailFloorCollider` is true, **THE SYSTEM SHALL** enforce a dynamic floor plane collider at `y = floorY + clearance` (`ResolveFloorSlide` preserving rigid bone length + horizontal floor-brushing friction) so the furry tail slides smoothly over the Beat Saber platform without clipping through the ground.
 
 ### R6. Microphone LipSync & Eye Blinking
-- **WHEN** `EnableLipSync` is true, **THE SYSTEM SHALL** stream audio from the selected `UnityEngine.Microphone` device (16 kHz ring buffer) and map RMS + Zero-Crossing Rate smoothly onto `vrc.v_aa`, `vrc.v_oh`, `vrc.v_ou`, `vrc.v_ih`, `vrc.v_e`, `vrc.v_ch`, `vrc.v_ss` (or rotate the `Jaw` bone if no visemes exist).
+- **WHEN** `EnableLipSync` is true, **THE SYSTEM SHALL** sample `UnityEngine.Microphone` at 30 Hz (16 kHz ring buffer, avoiding 90–144 Hz audio-thread stalls) and map RMS + Zero-Crossing Rate smoothly onto `vrc.v_aa`, `vrc.v_oh`, `vrc.v_ou`, `vrc.v_ih`, `vrc.v_e`, `vrc.v_ch`, `vrc.v_ss` (or rotate the `Jaw` bone), skipping GPU `SetBlendShapeWeight` calls while silent.
 - **WHEN** `EnableEyeBlink` is true, **THE SYSTEM SHALL** trigger natural randomized 160ms eye blinks on detected blink blendshapes.
+
+### R7. VR GPU & CPU Performance Budgets
+- **THE SYSTEM SHALL** configure all loaded avatar renderers with `shadowCastingMode = Off`, `receiveShadows = false`, `lightProbeUsage = Off`, `reflectionProbeUsage = Off`, `motionVectorGenerationMode = ForceNoMotion`, and `updateWhenOffscreen = false` paired with expanded static `localBounds` (`2.6m` cube).
+- **THE SYSTEM SHALL** cache camera classification by `Camera.GetInstanceID()`, use squared distance checks (`sqrMagnitude`) in `OnCameraPreCull`, precompute PhysBone pull rates at `Initialize()` (zero `Mathf.Pow` per bone), and skip `Vector3.Slerp` at full `1.0x` intensity.
 
 ## Approved Roadmap (Planned Changes)
 - **Full-Body Tracking (FBT)**: Explicitly deferred / out of scope for now to prioritize maximum VR FPS.

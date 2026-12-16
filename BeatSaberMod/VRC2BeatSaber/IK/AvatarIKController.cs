@@ -77,6 +77,8 @@ namespace VRC2BeatSaber.IK
         private readonly List<bool> _fpHiddenRenderersSavedEnabled = new List<bool>();
         private readonly List<Renderer> _allRenderers = new List<Renderer>();
         private readonly List<Material> _allMaterials = new List<Material>();
+        private readonly Dictionary<int, byte> _cameraKindCache = new Dictionary<int, byte>(); // 0=unknown, 1=mirror, 2=namedFP
+        private bool _renderersVisible = true;
         private bool _headHiddenForCamera;
         private bool _allHiddenForCamera;
         private Vector3 _lastWorldHeadPos = new Vector3(0f, 1.65f, 0f);
@@ -99,9 +101,21 @@ namespace VRC2BeatSaber.IK
 
         private Coroutine _calibrationCoroutine;
 
-        // Smooth pelvis yaw
+        // Smooth pelvis yaw & 0-GC procedural walk / stepping state
         private float _smoothedBodyYaw;
         private bool _yawInitialized;
+        private bool _walkInitialized;
+        private Vector3 _prevRootPos;
+        private Vector3 _smoothedRootVel;
+        private Vector3 _leftFootWorldPos, _rightFootWorldPos;
+        private float _leftFootYaw, _rightFootYaw;
+        private bool _leftStepping, _rightStepping;
+        private float _leftStepT, _rightStepT;
+        private Vector3 _leftStepStart, _leftStepEnd;
+        private Vector3 _rightStepStart, _rightStepEnd;
+        private float _leftStepStartYaw, _leftStepEndYaw;
+        private float _rightStepStartYaw, _rightStepEndYaw;
+        private bool _lastSteppedLeft;
 
         // Eye Blink state
         private SkinnedMeshRenderer _blinkRenderer;
@@ -837,19 +851,17 @@ namespace VRC2BeatSaber.IK
                 cfg != null ? cfg.HandUpOffset : 0f,
                 cfg != null ? cfg.HandForwardOffset : 0f);
 
-            // Shift wrist backward to TRUE PALM CENTER & slightly outward so the saber handle passes
-            // directly through the hollow of the closed palm (and pitches naturally into a saber grip)!
+            // Shift wrist backward to center the closed fist directly onto the Beat Saber saber handle
+            // (0° pitch so the fist runs cleanly parallel to the handle with zero gap!).
             bool alignPalm = handsTracked && (cfg == null || cfg.AlignPalmToSaber);
-            float saberGripPitch = 0f;
             if (alignPalm)
             {
-                extraHandL += new Vector3(-0.026f * scale, -0.012f * scale, -_leftWristToPalmDist * scale);
-                extraHandR += new Vector3(0.026f * scale, -0.012f * scale, -_rightWristToPalmDist * scale);
-                saberGripPitch = 18f;
+                extraHandL += new Vector3(-0.014f * scale, 0.004f * scale, -_leftWristToPalmDist * scale * 0.82f);
+                extraHandR += new Vector3(0.014f * scale, 0.004f * scale, -_rightWristToPalmDist * scale * 0.82f);
             }
 
             float handRoll = cfg != null ? cfg.HandRollOffset : 0f;
-            float handPitch = (cfg != null ? cfg.HandPitchOffset : 0f) + saberGripPitch;
+            float handPitch = cfg != null ? cfg.HandPitchOffset : 0f;
 
             Quaternion leftTargetRot = leftRot * Quaternion.Euler(_manifest.leftHandRotationEuler.ToVector3()) * Quaternion.Euler(handPitch, 0f, handRoll);
             Quaternion rightTargetRot = rightRot * Quaternion.Euler(_manifest.rightHandRotationEuler.ToVector3()) * Quaternion.Euler(handPitch, 0f, -handRoll);
@@ -885,22 +897,67 @@ namespace VRC2BeatSaber.IK
             ApplyFingerGrip(_leftFingers, gripAmount);
             ApplyFingerGrip(_rightFingers, gripAmount);
 
-            // 8. Grounded procedural legs (plantigrade & furry digitigrade safe!)
-            Vector3 leftFootTarget = new Vector3(rootPos.x, floorY + _leftFootRestY * scale, rootPos.z)
-                                     + bodyYawRot * new Vector3(_leftFootRestX * scale, 0f, 0f);
-            Vector3 rightFootTarget = new Vector3(rootPos.x, floorY + _rightFootRestY * scale, rootPos.z)
-                                      + bodyYawRot * new Vector3(_rightFootRestX * scale, 0f, 0f);
+            // 8. Grounded procedural legs + 0-GC alternating walk/stepping animation!
+            Vector3 idealLeftFoot = new Vector3(rootPos.x, floorY + _leftFootRestY * scale, rootPos.z)
+                                    + bodyYawRot * new Vector3(_leftFootRestX * scale, 0f, 0f);
+            Vector3 idealRightFoot = new Vector3(rootPos.x, floorY + _rightFootRestY * scale, rootPos.z)
+                                     + bodyYawRot * new Vector3(_rightFootRestX * scale, 0f, 0f);
 
-            Vector3 kneePoleL = leftFootTarget + bodyYawRot * new Vector3(-0.08f, 0.45f * scale, 0.65f);
-            Vector3 kneePoleR = rightFootTarget + bodyYawRot * new Vector3(0.08f, 0.45f * scale, 0.65f);
+            bool enableWalk = cfg == null || cfg.EnableWalkAnimation;
+            float dt = Mathf.Clamp(Time.deltaTime, 0.001f, 0.05f);
+
+            Vector3 leftFootTarget;
+            Vector3 rightFootTarget;
+            float leftFootYaw = _smoothedBodyYaw;
+            float rightFootYaw = _smoothedBodyYaw;
+            float leftFootSwingPitch = 0f;
+            float rightFootSwingPitch = 0f;
+
+            if (enableWalk)
+            {
+                UpdateProceduralWalk(
+                    rootPos, floorY, scale, dt,
+                    idealLeftFoot, idealRightFoot,
+                    out leftFootTarget, out rightFootTarget,
+                    out leftFootYaw, out rightFootYaw,
+                    out leftFootSwingPitch, out rightFootSwingPitch,
+                    out float hipStepBob);
+
+                if (_hips != null && hipStepBob > 0.0001f)
+                {
+                    _hips.position += Vector3.up * hipStepBob;
+                }
+            }
+            else
+            {
+                _walkInitialized = false;
+                leftFootTarget = idealLeftFoot;
+                rightFootTarget = idealRightFoot;
+            }
+
+            Quaternion leftFootYawRot = Quaternion.Euler(0f, leftFootYaw, 0f);
+            Quaternion rightFootYawRot = Quaternion.Euler(0f, rightFootYaw, 0f);
+
+            Vector3 kneePoleL = leftFootTarget + leftFootYawRot * new Vector3(-0.08f, 0.45f * scale, 0.65f);
+            Vector3 kneePoleR = rightFootTarget + rightFootYawRot * new Vector3(0.08f, 0.45f * scale, 0.65f);
 
             SolveTwoBoneIK(_leftUpperLeg, _leftLowerLeg, _leftFoot, leftFootTarget, kneePoleL);
             SolveTwoBoneIK(_rightUpperLeg, _rightLowerLeg, _rightFoot, rightFootTarget, kneePoleR);
 
             if (_leftFoot != null)
-                _leftFoot.rotation = bodyYawRot * _leftFootRestOffset;
+            {
+                Quaternion swingL = Mathf.Abs(leftFootSwingPitch) > 0.01f
+                    ? Quaternion.AngleAxis(leftFootSwingPitch, leftFootYawRot * Vector3.right)
+                    : Quaternion.identity;
+                _leftFoot.rotation = swingL * leftFootYawRot * _leftFootRestOffset;
+            }
             if (_rightFoot != null)
-                _rightFoot.rotation = bodyYawRot * _rightFootRestOffset;
+            {
+                Quaternion swingR = Mathf.Abs(rightFootSwingPitch) > 0.01f
+                    ? Quaternion.AngleAxis(rightFootSwingPitch, rightFootYawRot * Vector3.right)
+                    : Quaternion.identity;
+                _rightFoot.rotation = swingR * rightFootYawRot * _rightFootRestOffset;
+            }
 
             // 9. Natural Eye Blinking
             if (cfg == null || cfg.EnableEyeBlink)
@@ -1271,8 +1328,190 @@ namespace VRC2BeatSaber.IK
                 _blinkRenderer.SetBlendShapeWeight(_blinkIndices[i], weight);
         }
 
+        private void UpdateProceduralWalk(
+            Vector3 rootPos,
+            float floorY,
+            float scale,
+            float dt,
+            Vector3 idealLeft,
+            Vector3 idealRight,
+            out Vector3 outLeftPos,
+            out Vector3 outRightPos,
+            out float outLeftYaw,
+            out float outRightYaw,
+            out float outLeftPitch,
+            out float outRightPitch,
+            out float outHipBob)
+        {
+            outLeftPitch = 0f;
+            outRightPitch = 0f;
+            outHipBob = 0f;
+
+            // Initialize or snap on teleport / scene change (> 1.2m)
+            Vector3 delta = rootPos - _prevRootPos;
+            float deltaHorizSq = delta.x * delta.x + delta.z * delta.z;
+            if (!_walkInitialized || deltaHorizSq > 1.44f)
+            {
+                _walkInitialized = true;
+                _prevRootPos = rootPos;
+                _smoothedRootVel = Vector3.zero;
+                _leftFootWorldPos = idealLeft;
+                _rightFootWorldPos = idealRight;
+                _leftFootYaw = _smoothedBodyYaw;
+                _rightFootYaw = _smoothedBodyYaw;
+                _leftStepping = false;
+                _rightStepping = false;
+                outLeftPos = idealLeft;
+                outRightPos = idealRight;
+                outLeftYaw = _smoothedBodyYaw;
+                outRightYaw = _smoothedBodyYaw;
+                return;
+            }
+
+            Vector3 instVel = new Vector3(delta.x / dt, 0f, delta.z / dt);
+            float velLerp = 1f - Mathf.Exp(-10f * dt);
+            _smoothedRootVel = Vector3.Lerp(_smoothedRootVel, instVel, velLerp);
+            _prevRootPos = rootPos;
+
+            float leftFloorY = floorY + _leftFootRestY * scale;
+            float rightFloorY = floorY + _rightFootRestY * scale;
+            if (!_leftStepping) _leftFootWorldPos.y = leftFloorY;
+            if (!_rightStepping) _rightFootWorldPos.y = rightFloorY;
+
+            float speed = _smoothedRootVel.magnitude;
+            float stepDuration = Mathf.Clamp(0.27f - speed * 0.055f, 0.15f, 0.27f);
+            float stepDistThresh = 0.15f * scale;
+            float stepYawThresh = 26f;
+
+            // Check whether a planted foot needs to take a step
+            float ldx = idealLeft.x - _leftFootWorldPos.x;
+            float ldz = idealLeft.z - _leftFootWorldPos.z;
+            float leftErr = Mathf.Sqrt(ldx * ldx + ldz * ldz);
+            float leftYawErr = Mathf.Abs(Mathf.DeltaAngle(_leftFootYaw, _smoothedBodyYaw));
+
+            float rdx = idealRight.x - _rightFootWorldPos.x;
+            float rdz = idealRight.z - _rightFootWorldPos.z;
+            float rightErr = Mathf.Sqrt(rdx * rdx + rdz * rdz);
+            float rightYawErr = Mathf.Abs(Mathf.DeltaAngle(_rightFootYaw, _smoothedBodyYaw));
+
+            bool leftNeedsStep = !_leftStepping && (leftErr > stepDistThresh || leftYawErr > stepYawThresh);
+            bool rightNeedsStep = !_rightStepping && (rightErr > stepDistThresh || rightYawErr > stepYawThresh);
+
+            bool canStartLeft = leftNeedsStep && (!_rightStepping || _rightStepT > 0.72f);
+            bool canStartRight = rightNeedsStep && (!_leftStepping || _leftStepT > 0.72f);
+
+            if (canStartLeft && canStartRight)
+            {
+                // Pick the foot lagging further behind, or alternate naturally
+                if (Mathf.Abs(leftErr - rightErr) < 0.02f)
+                {
+                    if (_lastSteppedLeft) canStartLeft = false;
+                    else canStartRight = false;
+                }
+                else if (leftErr >= rightErr) canStartRight = false;
+                else canStartLeft = false;
+            }
+
+            Vector3 strideLead = Vector3.ClampMagnitude(_smoothedRootVel * 0.13f, 0.20f * scale);
+
+            if (canStartLeft)
+            {
+                _leftStepping = true;
+                _leftStepT = 0f;
+                _leftStepStart = _leftFootWorldPos;
+                _leftStepEnd = new Vector3(idealLeft.x + strideLead.x, leftFloorY, idealLeft.z + strideLead.z);
+                _leftStepStartYaw = _leftFootYaw;
+                _leftStepEndYaw = _smoothedBodyYaw;
+                _lastSteppedLeft = true;
+            }
+            else if (canStartRight)
+            {
+                _rightStepping = true;
+                _rightStepT = 0f;
+                _rightStepStart = _rightFootWorldPos;
+                _rightStepEnd = new Vector3(idealRight.x + strideLead.x, rightFloorY, idealRight.z + strideLead.z);
+                _rightStepStartYaw = _rightFootYaw;
+                _rightStepEndYaw = _smoothedBodyYaw;
+                _lastSteppedLeft = false;
+            }
+
+            // Advance active left step
+            if (_leftStepping)
+            {
+                _leftStepT += dt / stepDuration;
+                // Keep step target gently tracking ongoing motion
+                _leftStepEnd.x = idealLeft.x + strideLead.x;
+                _leftStepEnd.y = leftFloorY;
+                _leftStepEnd.z = idealLeft.z + strideLead.z;
+                _leftStepEndYaw = _smoothedBodyYaw;
+
+                if (_leftStepT >= 1f)
+                {
+                    _leftStepping = false;
+                    _leftStepT = 1f;
+                    _leftFootWorldPos = _leftStepEnd;
+                    _leftFootYaw = _leftStepEndYaw;
+                }
+                else
+                {
+                    float sDist = Vector3.Distance(_leftStepStart, _leftStepEnd);
+                    float liftH = Mathf.Clamp(sDist * 0.34f, 0.055f * scale, 0.125f * scale);
+                    float smoothT = _leftStepT * _leftStepT * (3f - 2f * _leftStepT);
+                    float arc = EvaluateStepArc(_leftStepT, liftH);
+                    _leftFootWorldPos = Vector3.Lerp(_leftStepStart, _leftStepEnd, smoothT);
+                    _leftFootWorldPos.y += arc;
+                    _leftFootYaw = Mathf.LerpAngle(_leftStepStartYaw, _leftStepEndYaw, smoothT);
+                    outLeftPitch = Mathf.Sin(_leftStepT * Mathf.PI) * 14f;
+                    outHipBob = Mathf.Max(outHipBob, arc * 0.14f);
+                }
+            }
+
+            // Advance active right step
+            if (_rightStepping)
+            {
+                _rightStepT += dt / stepDuration;
+                _rightStepEnd.x = idealRight.x + strideLead.x;
+                _rightStepEnd.y = rightFloorY;
+                _rightStepEnd.z = idealRight.z + strideLead.z;
+                _rightStepEndYaw = _smoothedBodyYaw;
+
+                if (_rightStepT >= 1f)
+                {
+                    _rightStepping = false;
+                    _rightStepT = 1f;
+                    _rightFootWorldPos = _rightStepEnd;
+                    _rightFootYaw = _rightStepEndYaw;
+                }
+                else
+                {
+                    float sDist = Vector3.Distance(_rightStepStart, _rightStepEnd);
+                    float liftH = Mathf.Clamp(sDist * 0.34f, 0.055f * scale, 0.125f * scale);
+                    float smoothT = _rightStepT * _rightStepT * (3f - 2f * _rightStepT);
+                    float arc = EvaluateStepArc(_rightStepT, liftH);
+                    _rightFootWorldPos = Vector3.Lerp(_rightStepStart, _rightStepEnd, smoothT);
+                    _rightFootWorldPos.y += arc;
+                    _rightFootYaw = Mathf.LerpAngle(_rightStepStartYaw, _rightStepEndYaw, smoothT);
+                    outRightPitch = Mathf.Sin(_rightStepT * Mathf.PI) * 14f;
+                    outHipBob = Mathf.Max(outHipBob, arc * 0.14f);
+                }
+            }
+
+            outLeftPos = _leftFootWorldPos;
+            outRightPos = _rightFootWorldPos;
+            outLeftYaw = _leftFootYaw;
+            outRightYaw = _rightFootYaw;
+        }
+
+        private static float EvaluateStepArc(float t, float stepHeight)
+        {
+            if (t <= 0f || t >= 1f) return 0f;
+            return Mathf.Sin(t * Mathf.PI) * stepHeight;
+        }
+
         private void SetAvatarRenderersVisible(bool visible)
         {
+            if (_renderersVisible == visible) return;
+            _renderersVisible = visible;
             for (int i = 0; i < _allRenderers.Count; i++)
             {
                 if (_allRenderers[i] != null && _allRenderers[i].enabled != visible)
@@ -1280,28 +1519,43 @@ namespace VRC2BeatSaber.IK
             }
         }
 
+        private byte GetCameraKindCached(Camera cam)
+        {
+            int id = cam.GetInstanceID();
+            if (_cameraKindCache.TryGetValue(id, out byte kind))
+                return kind;
+
+            string camName = cam.name ?? "";
+            if (camName == VrcAvatarMirror.MirrorCameraName)
+                kind = 1;
+            else if (camName.IndexOf("SmoothCamera", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                     camName.IndexOf("FirstPerson", StringComparison.OrdinalIgnoreCase) >= 0)
+                kind = 2;
+            else
+                kind = 3;
+
+            if (_cameraKindCache.Count > 64) _cameraKindCache.Clear();
+            _cameraKindCache[id] = kind;
+            return kind;
+        }
+
         private bool IsFirstPersonCamera(Camera cam)
         {
             if (cam == null) return false;
-            // Never hide the head on our dedicated 3D Menu Mirror camera!
-            if (cam.name == VrcAvatarMirror.MirrorCameraName) return false;
+            byte kind = GetCameraKindCached(cam);
+            if (kind == 1) return false; // VRC2BS_MirrorCamera
+            if (kind == 2) return true;  // SmoothCamera / FirstPerson
 
             // 1. VR HMD main camera
             if (cam == Camera.main || cam.stereoEnabled) return true;
 
-            // 2. Desktop / SmoothCamera / Camera2 First-Person camera (positioned near the player's head!)
+            // 2. Desktop / Camera2 First-Person camera near player's head (0.45^2 = 0.2025, 0 sqrt!)
+            Vector3 camPos = cam.transform.position;
             Vector3 headAnchor = _head != null ? _head.position : _lastWorldHeadPos;
-            if (Vector3.Distance(cam.transform.position, headAnchor) < 0.45f)
+            if ((camPos - headAnchor).sqrMagnitude < 0.2025f)
                 return true;
-            if (Vector3.Distance(cam.transform.position, _lastWorldHeadPos) < 0.45f)
+            if ((camPos - _lastWorldHeadPos).sqrMagnitude < 0.2025f)
                 return true;
-
-            string camName = cam.name ?? "";
-            if (camName.IndexOf("SmoothCamera", StringComparison.OrdinalIgnoreCase) >= 0 ||
-                camName.IndexOf("FirstPerson", StringComparison.OrdinalIgnoreCase) >= 0)
-            {
-                return true;
-            }
 
             return false;
         }
@@ -1309,13 +1563,13 @@ namespace VRC2BeatSaber.IK
         private bool IsVrHmdCamera(Camera cam)
         {
             if (cam == null) return false;
-            if (cam.name == VrcAvatarMirror.MirrorCameraName) return false;
+            if (GetCameraKindCached(cam) == 1) return false;
             return cam.stereoEnabled || cam == Camera.main;
         }
 
         private void OnCameraPreCull(Camera cam)
         {
-            if (cam == null) return;
+            if (cam == null || cam.cullingMask == 0 || !_renderersVisible) return;
             var cfg = PluginConfig.Instance;
             if (cfg == null || !cfg.Enabled) return;
 

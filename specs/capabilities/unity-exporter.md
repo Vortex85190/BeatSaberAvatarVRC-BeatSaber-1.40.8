@@ -25,7 +25,7 @@
 
 ### E4. Automatic VRChat Shader Conversion
 - **WHEN** exporting an avatar, **THE SYSTEM SHALL** convert every material (Poiyomi Toon/Pro/TwoPass, lilToon, MToon, UTS2, Dragon Eye, Standard, URP Lit) into `VRCBS/BeatSaberToon` (opaque/cutout) or `VRCBS/BeatSaberToonTransparent` (transparent/glass/fade).
-- **THE SYSTEM SHALL** map `_MainTex`, `_Color`, `_BumpMap`, `_EmissionMap`/`_EmissionColor`/`_EmissionStrength`, `_ShadowColor`, `_RimColor`, `_Cutoff`, and `_Cull`, clamp muddy shadows, disable Poiyomi emission when `_EnableEmission < 0.5`, and set Beat Saber bloom alpha (`_BloomAlpha` default `0.0`) so opaque fur does not glow white in Beat Saber post-processing.
+- **THE SYSTEM SHALL** map `_MainTex`, `_Color`, `_BumpMap`, `_EmissionMap`/`_EmissionColor`/`_EmissionStrength`, `_ShadowColor`, `_RimColor`, `_Cutoff`, and `_Cull`, clamp muddy shadows, disable Poiyomi emission when `_EnableEmission < 0.5`, set Beat Saber bloom alpha (`_BloomAlpha` default `0.0`), evaluate `ShadeSH9` in the vertex shader, branch-skip unused bump/emission texture reads, and set `FallBack Off` so Unity never synthesizes hidden ShadowCaster passes.
 - **WHEN** `maxTextureSize > 0` and a diffuse/emission texture exceeds it, **THE SYSTEM SHALL** downscale a cloned copy non-destructively for VR VRAM efficiency.
 
 ### E5. Viseme & Blink BlendShape Preservation

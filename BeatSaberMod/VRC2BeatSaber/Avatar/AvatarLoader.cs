@@ -152,8 +152,9 @@ namespace VRC2BeatSaber.Avatar
                 instance.name = $"[VRC2BS] {manifest.avatarName}";
                 UnityEngine.Object.DontDestroyOnLoad(instance);
 
-                // 3. Validate shaders & optionally invoke AssetBundleLoadingTools.ShaderRepair fallback
+                // 3. Validate shaders & apply low-GPU VR renderer optimizations
                 VerifyAndRepairShaders(instance);
+                OptimizeAvatarRenderersForVR(instance);
 
                 // 3b. Runtime safety-net: merge any unmerged clothing/accessory armatures (e.g. Ultra_Armature
                 //     nested inside Head or AvatarRoot) onto the main Humanoid skeleton so sleeves & gloves follow arms!
@@ -423,6 +424,31 @@ namespace VRC2BeatSaber.Avatar
                 if (char.IsLetterOrDigit(c)) chars.Add(c);
             }
             return new string(chars.ToArray());
+        }
+
+        /// <summary>
+        /// Cuts GPU/CPU skinning overhead across VR eyes + Camera2 + Mirror:
+        /// disables shadows, light/reflection probes, motion vectors, and replaces expensive
+        /// per-frame updateWhenOffscreen bounds recomputation with generous static localBounds.
+        /// </summary>
+        private static void OptimizeAvatarRenderersForVR(GameObject root)
+        {
+            var generousBounds = new Bounds(new Vector3(0f, 0.9f, 0f), new Vector3(2.6f, 2.6f, 2.6f));
+            foreach (var r in root.GetComponentsInChildren<Renderer>(true))
+            {
+                if (r == null) continue;
+                r.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+                r.receiveShadows = false;
+                r.lightProbeUsage = UnityEngine.Rendering.LightProbeUsage.Off;
+                r.reflectionProbeUsage = UnityEngine.Rendering.ReflectionProbeUsage.Off;
+                r.motionVectorGenerationMode = MotionVectorGenerationMode.ForceNoMotion;
+
+                if (r is SkinnedMeshRenderer smr)
+                {
+                    smr.updateWhenOffscreen = false;
+                    smr.localBounds = generousBounds;
+                }
+            }
         }
 
         private void VerifyAndRepairShaders(GameObject root)

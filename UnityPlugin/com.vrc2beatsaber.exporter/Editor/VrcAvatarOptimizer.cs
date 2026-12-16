@@ -333,12 +333,21 @@ namespace VRC2BeatSaber.Editor
                         keptBlendShapes);
                 }
 
-                // Ensure SkinnedMeshRenderers always update offscreen so furry tails/ears/arms never pop out in Camera2
-                foreach (var smr in clone.GetComponentsInChildren<SkinnedMeshRenderer>(true))
+                // Optimize all Renderers for maximum VR FPS (expanded static localBounds avoids
+                // expensive per-frame updateWhenOffscreen bounds recomputation while preventing Camera2 pop-out!)
+                var generousBounds = new Bounds(new Vector3(0f, 0.9f, 0f), new Vector3(2.6f, 2.6f, 2.6f));
+                foreach (var r in clone.GetComponentsInChildren<Renderer>(true))
                 {
-                    smr.updateWhenOffscreen = true;
-                    smr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
-                    smr.receiveShadows = false;
+                    r.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+                    r.receiveShadows = false;
+                    r.lightProbeUsage = UnityEngine.Rendering.LightProbeUsage.Off;
+                    r.reflectionProbeUsage = UnityEngine.Rendering.ReflectionProbeUsage.Off;
+                    r.motionVectorGenerationMode = MotionVectorGenerationMode.ForceNoMotion;
+                    if (r is SkinnedMeshRenderer smr)
+                    {
+                        smr.updateWhenOffscreen = false;
+                        smr.localBounds = generousBounds;
+                    }
                 }
 
                 manifest.stats.optimizedTriangles = CountTriangles(clone);

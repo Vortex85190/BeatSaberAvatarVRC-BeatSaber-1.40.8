@@ -17,11 +17,11 @@
   4. **PhysBones & Visuel**: PhysBones toggle/intensity/gravity/colliders, Tail Floor Collider toggle (`EnableTailFloorCollider`), dedicated Tail section header + `Reset Queue` button, Tail Position (`Hauteur Queue - Bas / + Haut`, `Direction Queue - Gauche / + Droite`), Repeating Auto-Wag (`EnableTailWag`, `TailWagSpeed`, `TailWagAmplitude`, `TailWagVertical`), 1st-person body/head visibility, Show in Menu, Keep 3D Mirror in Main Menu, Toon Brightness & Beat Saber Bloom sliders.
 
 ### U2. Real 3D Mirror (`VrcAvatarMirror`)
-- **WHEN** the `VRC Avatar` mod menu is open (or `ShowMenuMirrorPreview` is enabled in the main menu), **THE SYSTEM SHALL** display a real `RenderTexture` (1024×1536, horizontally mirrored UV) 3D mirror framed to the right of the menu (`VRC2BS_MirrorCamera`), showing the player's full reflected avatar including head, ears, visor, LipSync mouth, and PhysBones, excluding UI layer 5.
+- **WHEN** the `VRC Avatar` mod menu is open (or `ShowMenuMirrorPreview` is enabled in the main menu), **THE SYSTEM SHALL** display a low-GPU 3D mirror (`512x768`, 1x AA, HDR/MSAA/occlusion off, manual throttled 30 Hz `Render()`, horizontally mirrored UV) framed to the right of the menu (`VRC2BS_MirrorCamera`), showing the player's full reflected avatar including head, ears, visor, LipSync mouth, and PhysBones, excluding UI layer 5.
 - **WHEN** entering a gameplay song, **THE SYSTEM SHALL** immediately disable the mirror and its camera (`0 FPS` gameplay overhead).
 
 ### U3. Miniature Rotating T-Pose Preview (`VrcAvatarMiniaturePreview`)
-- **WHEN** the `VRC Avatar` mod menu is open, **THE SYSTEM SHALL** display a slowly rotating miniature (~0.72m tall) T-Pose clone of the currently selected `.vrcbs` avatar on a pedestal to the left of the menu, refreshing automatically when switching avatars and hiding completely upon closing the menu or entering gameplay.
+- **WHEN** the `VRC Avatar` mod menu is open, **THE SYSTEM SHALL** display a slowly rotating miniature (~0.72m tall, `SkinQuality.Bone2`, probes/motion-vectors off) T-Pose clone of the currently selected `.vrcbs` avatar on a pedestal to the left of the menu, clearing BEFORE `AssetBundle.Unload(true)` and force-rebuilding on avatar switch or **"Recharger la liste"** so it never disappears on reload, and hiding completely upon closing the menu or entering gameplay.
 
 ### U4. Bidirectional Mutual Exclusion with `CustomAvatar.dll`
 - **THE SYSTEM SHALL** declare `"CustomAvatar"` in `manifest.json` `"loadAfter"` and resolve `CustomAvatar.Player.PlayerAvatarManager` via reflection + Zenject `TryResolve` (zero hard dependency).
