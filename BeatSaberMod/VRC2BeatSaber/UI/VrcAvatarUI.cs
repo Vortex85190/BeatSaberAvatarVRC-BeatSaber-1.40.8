@@ -11,6 +11,7 @@ using BeatSaberMarkupLanguage.MenuButtons;
 using BeatSaberMarkupLanguage.Settings;
 using VRC2BeatSaber.Avatar;
 using VRC2BeatSaber.Configuration;
+using VRC2BeatSaber.Localization;
 using Zenject;
 
 namespace VRC2BeatSaber.UI
@@ -65,7 +66,7 @@ namespace VRC2BeatSaber.UI
 
             _menuButton = new MenuButton(
                 "VRC Avatar",
-                "Ouvrir l'interface VRC2BeatSaber (Avatars, Calibration Taille/Bras, LipSync, PhysBones)",
+                ModLocalization.T("menu_tooltip"),
                 OpenMainMenu);
             _menuButtons.RegisterButton(_menuButton);
 
@@ -134,6 +135,16 @@ namespace VRC2BeatSaber.UI
             Notify(nameof(StatusText));
         }
 
+        [UIAction("#post-parse")]
+        private void OnPostParse()
+        {
+            if (_quickAvatarDropdown != null && _quickAvatarDropdown.transform.root != null)
+            {
+                var parent = _quickAvatarDropdown.transform.parent?.parent ?? _quickAvatarDropdown.transform.parent;
+                if (parent != null) ModLocalization.LocalizeHierarchy(parent);
+            }
+        }
+
         [UIAction("CalibrateTPose")]
         public void CalibrateTPose()
         {
@@ -141,9 +152,9 @@ namespace VRC2BeatSaber.UI
             if (ik != null)
             {
                 ik.StartTimedUnifiedTPoseCalibration(4f);
-                _quickFeedback = "Compte à rebours 4s : debout en T-Pose (tête au milieu des bras) !";
+                _quickFeedback = ModLocalization.T("quick_countdown");
             }
-            else _quickFeedback = "Aucun avatar chargé.";
+            else _quickFeedback = ModLocalization.T("no_avatar");
             Notify(nameof(StatusText));
         }
 
@@ -154,7 +165,7 @@ namespace VRC2BeatSaber.UI
             {
                 if (!string.IsNullOrEmpty(_quickFeedback)) return _quickFeedback;
                 var cur = _manager.CurrentAvatar;
-                if (cur == null) return $"{_manager.AvailableAvatars.Count} avatar(s) dans VrcAvatars";
+                if (cur == null) return ModLocalization.Fmt("avatars_found_fmt", _manager.AvailableAvatars.Count);
                 return $"{cur.Manifest.avatarName} ({cur.PhysBones?.ActiveChainCount ?? 0} PhysBones)";
             }
         }

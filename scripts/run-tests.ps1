@@ -1,4 +1,4 @@
-param(
+﻿param(
     [string]$BeatSaberDir = "D:\steam\steamapps\common\Beat Saber",
     [string]$SkylarScene = "C:\Users\megab\fox BS\Assets\Skylar Avatar.unity"
 )
@@ -189,6 +189,28 @@ try {
     $alArgs2[0] = $trebleSpec; $alArgs2[1] = [float]0; $alArgs2[2] = [float]0; $alArgs2[3] = [float]0; $alArgs2[4] = [float]0
     $evalBands.Invoke($null, $alArgs2) | Out-Null
     Assert-True "AudioLink treble impulse drives Band 3 > 0.4 and Bass == 0" ($alArgs2[4] -gt 0.4 -and $alArgs2[1] -lt 0.001) "bass=$($alArgs2[1]) treble=$($alArgs2[4])"
+
+    # ------------------------------------------------------------------
+    # Test 5e: ModLocalization (EN, FR, JA, DE, ES, KO + language normalization)
+    # ------------------------------------------------------------------
+    $locType = $bsAsm.GetType("VRC2BeatSaber.Localization.ModLocalization")
+    $normLang = $locType.GetMethod("NormalizeLanguageName", [System.Reflection.BindingFlags]"Public,Static")
+    $transLang = $locType.GetMethod("TranslateForLanguage", [System.Reflection.BindingFlags]"Public,Static")
+    Assert-True "ModLocalization static helpers found" ($null -ne $normLang -and $null -ne $transLang)
+    Assert-True "NormalizeLanguageName maps Japanese/French/German/Spanish/Korean" (
+        ($normLang.Invoke($null, @("Japanese")) -eq "ja") -and
+        ($normLang.Invoke($null, @("French")) -eq "fr") -and
+        ($normLang.Invoke($null, @("German")) -eq "de") -and
+        ($normLang.Invoke($null, @("Spanish")) -eq "es") -and
+        ($normLang.Invoke($null, @("Korean")) -eq "ko")
+    )
+    Assert-True "TranslateForLanguage returns distinct translations for EN/FR/JA/DE/ES/KO" (
+        ($transLang.Invoke($null, @("Calibration", "en")) -eq "Calibration") -and
+        ($transLang.Invoke($null, @("Calibration", "ja")) -eq "キャリブレーション") -and
+        ($transLang.Invoke($null, @("Calibration", "de")) -eq "Kalibrierung") -and
+        ($transLang.Invoke($null, @("Calibration", "es")) -eq "Calibración") -and
+        ($transLang.Invoke($null, @("Calibration", "ko")) -eq "캘리브레이션")
+    )
 
     # ------------------------------------------------------------------
     # Test 6: Unity Plugin ReadYamlCurve direct execution on Skylar Avatar.unity

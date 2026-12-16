@@ -10,6 +10,7 @@ namespace VRC2BeatSaber.Configuration
         public static PluginConfig Instance { get; set; }
 
         public virtual bool Enabled { get; set; } = true;
+        public virtual string Language { get; set; } = "Auto";
         public virtual string SelectedAvatarFile { get; set; } = "";
 
         // Mutual exclusion with CustomAvatars mod

@@ -4,6 +4,7 @@ using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.XR;
 using VRC2BeatSaber.Configuration;
+using VRC2BeatSaber.Localization;
 using VRC2BeatSaber.Models;
 using VRC2BeatSaber.UI;
 
@@ -222,8 +223,7 @@ namespace VRC2BeatSaber.IK
             while (remaining > 0f)
             {
                 int secCeil = Mathf.CeilToInt(remaining);
-                CalibrationStatusMessage =
-                    $"T-Pose (debout, bras écartés, tête au milieu) : {secCeil}s...";
+                CalibrationStatusMessage = ModLocalization.Fmt("cal_countdown", secCeil);
                 yield return new WaitForSecondsRealtime(0.1f);
                 remaining -= 0.1f;
             }
@@ -283,16 +283,15 @@ namespace VRC2BeatSaber.IK
                 yield return new WaitForSecondsRealtime(0.05f);
             }
 
-            // Abort calibration with explicit French error if left and/or right saber lost tracking!
+            // Abort calibration with explicit localized error if left and/or right saber lost tracking!
             bool leftLost = leftLostCount >= 2;
             bool rightLost = rightLostCount >= 2;
             if (leftLost || rightLost)
             {
                 string lostLabel = (leftLost && rightLost)
-                    ? "des sabres gauche et droit"
-                    : (leftLost ? "du sabre gauche" : "du sabre droit");
-                CalibrationStatusMessage =
-                    $"Erreur dans la calibration : le tracking {lostLabel} a été perdu pendant la calibration.";
+                    ? ModLocalization.T("cal_lost_both")
+                    : (leftLost ? ModLocalization.T("cal_lost_left") : ModLocalization.T("cal_lost_right"));
+                CalibrationStatusMessage = ModLocalization.Fmt("cal_lost_error", lostLabel);
                 Plugin.Log?.Warn(CalibrationStatusMessage);
                 IsCalibrationCountdownRunning = false;
                 _calibrationCoroutine = null;
@@ -340,13 +339,11 @@ namespace VRC2BeatSaber.IK
                 cfg.HeadZOffset = Mathf.Clamp(-avgHeadFwd * 0.5f, -0.10f, 0.06f);
 
                 cfg.Changed();
-                CalibrationStatusMessage =
-                    $"OK T-Pose ! Taille {cfg.CalibratedPlayerHeight:F2}m ({bodyScale:F2}x) | Bras {cfg.ArmScaleMultiplier:F2}x | Sol auto";
+                CalibrationStatusMessage = ModLocalization.Fmt("cal_ok", cfg.CalibratedPlayerHeight, bodyScale, cfg.ArmScaleMultiplier);
             }
             else
             {
-                CalibrationStatusMessage =
-                    "Erreur dans la calibration : écarte bien les deux bras en T-Pose (sabres visibles par le casque).";
+                CalibrationStatusMessage = ModLocalization.T("cal_spread_error");
             }
 
             IsCalibrationCountdownRunning = false;
@@ -379,7 +376,7 @@ namespace VRC2BeatSaber.IK
             cfg.CloseHandsOnSabers = true;
             cfg.FingerGripStrength = 0.95f;
             cfg.Changed();
-            CalibrationStatusMessage = "Calibration réinitialisée (sol auto actif).";
+            CalibrationStatusMessage = ModLocalization.T("cal_reset");
         }
 
         public void ApplyVisualSettings()

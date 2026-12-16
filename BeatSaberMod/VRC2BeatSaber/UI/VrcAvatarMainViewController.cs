@@ -7,6 +7,7 @@ using BeatSaberMarkupLanguage.ViewControllers;
 using UnityEngine;
 using VRC2BeatSaber.Avatar;
 using VRC2BeatSaber.Configuration;
+using VRC2BeatSaber.Localization;
 using Zenject;
 
 namespace VRC2BeatSaber.UI
@@ -36,6 +37,22 @@ namespace VRC2BeatSaber.UI
         [UIValue("QualityPresets")]
         public List<object> QualityPresets { get; } = new List<object> { "Basse", "Moyenne", "Haute", "Ultra" };
 
+        [UIValue("LanguageChoices")]
+        public List<object> LanguageChoices => ModLocalization.LanguageChoices;
+
+        [UIValue("Language")]
+        public string Language
+        {
+            get => string.IsNullOrEmpty(PluginConfig.Instance.Language) ? "Auto" : PluginConfig.Instance.Language;
+            set
+            {
+                PluginConfig.Instance.Language = string.IsNullOrEmpty(value) ? "Auto" : value;
+                PluginConfig.Instance.Changed();
+                ModLocalization.LocalizeHierarchy(transform);
+                RefreshAllBindings();
+            }
+        }
+
         [UIValue("MicrophoneChoices")]
         public List<object> MicrophoneChoices { get; private set; } = new List<object> { DefaultMicChoice };
 
@@ -54,6 +71,7 @@ namespace VRC2BeatSaber.UI
             }
             RebuildAvatarChoices();
             RebuildMicrophones();
+            ModLocalization.LocalizeHierarchy(transform);
             RefreshAllBindings();
         }
 
@@ -193,7 +211,7 @@ namespace VRC2BeatSaber.UI
             if (ik != null)
                 ik.StartTimedUnifiedTPoseCalibration(4f);
             else
-                _calibrationFeedback = "Aucun avatar chargé.";
+                _calibrationFeedback = ModLocalization.T("no_avatar");
             RefreshAllBindings();
         }
 
@@ -202,7 +220,7 @@ namespace VRC2BeatSaber.UI
         {
             var ik = _manager?.CurrentAvatar?.IKController;
             ik?.ResetCalibration();
-            _calibrationFeedback = "Calibration réinitialisée.";
+            _calibrationFeedback = ModLocalization.T("cal_reset");
             RefreshAllBindings();
         }
 
@@ -260,8 +278,8 @@ namespace VRC2BeatSaber.UI
             get
             {
                 var cur = _manager?.CurrentAvatar;
-                if (cur == null) return "Place tes fichiers .vrcbs dans Beat Saber\\VrcAvatars\\";
-                return $"Avatar : {cur.Manifest.avatarName}  |  PhysBones : {cur.PhysBones?.ActiveChainCount ?? 0} chaînes ({cur.PhysBones?.ActiveBoneCount ?? 0} bones)";
+                if (cur == null) return ModLocalization.T("no_avatar_hint");
+                return $"Avatar: {cur.Manifest.avatarName}  |  PhysBones: {cur.PhysBones?.ActiveChainCount ?? 0} ({cur.PhysBones?.ActiveBoneCount ?? 0} bones)";
             }
         }
 
@@ -272,9 +290,9 @@ namespace VRC2BeatSaber.UI
             {
                 var cur = _manager?.CurrentAvatar;
                 if (cur == null) return "";
-                string lip = cur.LipSync != null && cur.LipSync.HasVisemes ? "Visèmes OK" : "Mâchoire";
+                string lip = cur.LipSync != null && cur.LipSync.HasVisemes ? "Visemes OK" : "Jaw";
                 string rig = cur.Manifest.isDigitigrade ? "Digitigrade" : "Standard";
-                return $"Rig : {rig}  |  LipSync : {lip}  |  Yeux : {cur.Manifest.eyeHeight:F2}m  |  Envergure : {cur.Manifest.armSpan:F2}m";
+                return $"Rig: {rig}  |  LipSync: {lip}  |  Eye: {cur.Manifest.eyeHeight:F2}m  |  Span: {cur.Manifest.armSpan:F2}m";
             }
         }
 
@@ -284,9 +302,12 @@ namespace VRC2BeatSaber.UI
             get
             {
                 var ik = _manager?.CurrentAvatar?.IKController;
-                if (ik == null) return "Charge un avatar pour voir les mesures VR en direct.";
-                string handsState = ik.IsFpfcOrIdleHands ? "FPFC / Mains repos" : $"Envergure : {ik.LiveHandDistance:F2}m";
-                return $"Casque : {ik.LiveHeadHeight:F2}m  |  {handsState}  |  Corps : {ik.AppliedScale:F2}x  |  Bras : {PluginConfig.Instance.ArmScaleMultiplier:F2}x";
+                if (ik == null) return ModLocalization.T("no_avatar");
+                return ModLocalization.Fmt("cal_live_fmt",
+                    ik.LiveHeadHeight,
+                    ik.IsFpfcOrIdleHands ? 0f : ik.LiveHandDistance,
+                    ik.AppliedScale,
+                    PluginConfig.Instance.ArmScaleMultiplier);
             }
         }
 
@@ -296,7 +317,9 @@ namespace VRC2BeatSaber.UI
             get
             {
                 var ik = _manager?.CurrentAvatar?.IKController;
-                return ik != null ? ik.CalibrationStatusMessage : _calibrationFeedback;
+                if (ik != null && !string.IsNullOrEmpty(ik.CalibrationStatusMessage))
+                    return ik.CalibrationStatusMessage;
+                return ModLocalization.T("cal_default_hint");
             }
         }
 
@@ -306,7 +329,9 @@ namespace VRC2BeatSaber.UI
             get
             {
                 var al = _manager?.CurrentAvatar?.AudioLink;
-                return (al != null && al.DemoTestActive) ? "Arrêter Test AudioLink" : "Test AudioLink (Menu)";
+                return (al != null && al.DemoTestActive)
+                    ? ModLocalization.T("audiolink_test_stop")
+                    : ModLocalization.T("audiolink_test_start");
             }
         }
 
@@ -316,7 +341,7 @@ namespace VRC2BeatSaber.UI
             get
             {
                 var al = _manager?.CurrentAvatar?.AudioLink;
-                if (al == null) return "Aucun avatar chargé";
+                if (al == null) return ModLocalization.T("no_avatar");
                 int b = Mathf.RoundToInt(Mathf.Clamp01(al.Bass) * 5f);
                 int m = Mathf.RoundToInt(Mathf.Clamp01(al.HighMid) * 5f);
                 int t = Mathf.RoundToInt(Mathf.Clamp01(al.Treble) * 5f);
@@ -331,10 +356,10 @@ namespace VRC2BeatSaber.UI
             get
             {
                 var ls = _manager?.CurrentAvatar?.LipSync;
-                if (ls == null) return "Aucun avatar chargé";
-                if (!PluginConfig.Instance.EnableLipSync) return "LipSync désactivé";
+                if (ls == null) return ModLocalization.T("no_avatar");
+                if (!PluginConfig.Instance.EnableLipSync) return "LipSync OFF";
                 int bars = Mathf.RoundToInt(Mathf.Clamp01(ls.CurrentVoiceLevel) * 10f);
-                return $"Micro : {ls.ActiveMicrophoneName}  [{new string('|', bars)}{new string('.', 10 - bars)}]";
+                return $"Mic: {ls.ActiveMicrophoneName}  [{new string('|', bars)}{new string('.', 10 - bars)}]";
             }
         }
 

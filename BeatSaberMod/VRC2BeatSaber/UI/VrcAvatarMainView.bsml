@@ -9,8 +9,9 @@
 
     <!-- ONGLET 1 : AVATARS -->
     <tab tags="vrc-tabs" tab-name="Avatars">
-      <vertical child-control-height="false" child-expand-height="false" spacing="2" pad="2" anchor-min-y="0" anchor-max-y="1">
+      <vertical child-control-height="false" child-expand-height="false" spacing="1.5" pad="2" anchor-min-y="0" anchor-max-y="1">
         <toggle-setting text="Activer VRC2BeatSaber" value="Enabled" apply-on-change="true" />
+        <dropdown-list-setting text="Langue / Language" value="Language" choices="LanguageChoices" apply-on-change="true" />
         <toggle-setting text="Afficher l'avatar dans le casque VR (toujours visible Camera2/Miroir)" value="VisibleInVR" apply-on-change="true" />
         <toggle-setting text="Auto-désactiver CustomAvatars (et inversement)" value="AutoToggleCustomAvatars" apply-on-change="true" />
 
