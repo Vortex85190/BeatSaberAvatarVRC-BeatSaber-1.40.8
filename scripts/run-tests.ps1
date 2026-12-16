@@ -222,11 +222,39 @@ try {
     )
     Assert-True "TranslateForLanguage returns distinct translations for EN/FR/JA/DE/ES/KO" (
         ($transLang.Invoke($null, @("Calibration", "en")) -eq "Calibration") -and
-        ($transLang.Invoke($null, @("Calibration", "ja")) -eq "キャリブレーション") -and
+        ($transLang.Invoke($null, @("Calibration", "ja")) -eq "調整") -and
         ($transLang.Invoke($null, @("Calibration", "de")) -eq "Kalibrierung") -and
         ($transLang.Invoke($null, @("Calibration", "es")) -eq "Calibración") -and
-        ($transLang.Invoke($null, @("Calibration", "ko")) -eq "캘리브레이션")
+        ($transLang.Invoke($null, @("Calibration", "ko")) -eq "보정")
     )
+
+    # Verify every static BSML label in both BSML files is short (no overlap) and translated in EN/FR/JA/DE/ES/KO
+    $bsmlFiles = @(
+        (Join-Path $repoRoot "BeatSaberMod\VRC2BeatSaber\UI\VrcAvatarMainView.bsml"),
+        (Join-Path $repoRoot "BeatSaberMod\VRC2BeatSaber\UI\VrcAvatarTab.bsml")
+    )
+    $missingKeys = @()
+    $tooLong = @()
+    foreach ($bf in $bsmlFiles) {
+        [xml]$doc = Get-Content $bf -Raw -Encoding UTF8
+        $nodes = $doc.SelectNodes("//*[@text or @tab-name]")
+        foreach ($nd in $nodes) {
+            foreach ($attr in @("text", "tab-name")) {
+                $val = $nd.GetAttribute($attr)
+                if ([string]::IsNullOrWhiteSpace($val) -or $val.StartsWith("~")) { continue }
+                $enVal = $transLang.Invoke($null, @($val, "en"))
+                $jaVal = $transLang.Invoke($null, @($val, "ja"))
+                if ($enVal -eq $val -and $jaVal -eq $val -and $val -ne "Reset") {
+                    $missingKeys += $val
+                }
+                if ($val.Length -gt 38) {
+                    $tooLong += "$val ($($val.Length))"
+                }
+            }
+        }
+    }
+    Assert-True "Every static BSML label has translations (no missing keys)" ($missingKeys.Count -eq 0) "missing=$($missingKeys -join ', ')"
+    Assert-True "Every static BSML label fits single-line budget (<= 38 chars)" ($tooLong.Count -eq 0) "tooLong=$($tooLong -join ', ')"
 
     # ------------------------------------------------------------------
     # Test 6: Unity Plugin ReadYamlCurve direct execution on Skylar Avatar.unity

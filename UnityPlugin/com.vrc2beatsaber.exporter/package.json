@@ -1,6 +1,6 @@
 {
   "name": "com.vrc2beatsaber.exporter",
-  "version": "1.2.0",
+  "version": "1.2.1",
   "displayName": "VRC to Beat Saber Avatar Optimizer",
   "description": "Optimizes and converts ANY VRChat avatar (humanoid, anime/Booth, furry, winged dragon/angel/demon, cyber, full-body PhysBones, Poiyomi/lilToon/MToon/Standard shaders) into a lightweight .vrcbs bundle ready for Beat Saber 1.40.8.",
   "unity": "2022.3",
