@@ -223,7 +223,7 @@ namespace VRC2BeatSaber.IK
             {
                 int secCeil = Mathf.CeilToInt(remaining);
                 CalibrationStatusMessage =
-                    $"Debout en T-Pose (bras écartés, tête au milieu) ! {secCeil}s... (H:{LiveHeadHeight:F2}m | Bras:{LiveHandDistance:F2}m)";
+                    $"T-Pose (debout, bras écartés, tête au milieu) : {secCeil}s...";
                 yield return new WaitForSecondsRealtime(0.1f);
                 remaining -= 0.1f;
             }

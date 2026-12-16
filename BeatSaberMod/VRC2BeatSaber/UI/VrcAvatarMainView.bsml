@@ -21,22 +21,27 @@
           <button text="Miroir 3D (Menu principal)" on-click="ToggleMirror" pref-width="48" pref-height="9" />
         </horizontal>
 
-        <vertical bg="round-rect-panel" pad="3" spacing="2" pref-height="18" child-control-height="true" child-expand-height="true">
-          <text text="~AvatarDetailsLine1" font-size="3.2" align="Center" color="#E5E7EB" />
-          <text text="~AvatarDetailsLine2" font-size="3.0" align="Center" color="#93C5FD" />
-        </vertical>
+        <horizontal bg="round-rect-panel" pad="2" pref-height="8" min-height="8">
+          <text text="~AvatarDetailsLine1" font-size="3.1" align="Center" color="#E5E7EB" word-wrapping="false" overflow-mode="Ellipsis" />
+        </horizontal>
+        <horizontal bg="round-rect-panel" pad="2" pref-height="8" min-height="8">
+          <text text="~AvatarDetailsLine2" font-size="2.9" align="Center" color="#93C5FD" word-wrapping="false" overflow-mode="Ellipsis" />
+        </horizontal>
       </vertical>
     </tab>
 
     <!-- ONGLET 2 : CALIBRATION (TAILLE & LARGEUR DE BRAS) -->
     <tab tags="vrc-tabs" tab-name="Calibration">
       <scrollable-settings-container anchor-min-x="0" anchor-max-x="1" anchor-min-y="0" anchor-max-y="1">
-        <vertical bg="round-rect-panel" pad="2" spacing="1" pref-height="15" child-control-height="true" child-expand-height="true">
-          <text text="~CalibrationLiveText" font-size="3.2" align="Center" color="#93C5FD" />
-          <text text="~CalibrationFeedback" font-size="2.9" align="Center" color="#86EFAC" />
-        </vertical>
+        <horizontal bg="round-rect-panel" pad="2" pref-height="8" min-height="8">
+          <text text="~CalibrationLiveText" font-size="3.1" align="Center" color="#93C5FD" word-wrapping="false" overflow-mode="Ellipsis" />
+        </horizontal>
 
-        <horizontal spacing="2" pad-top="2" pad-bottom="2" pref-height="10">
+        <horizontal bg="round-rect-panel" pad="2" pref-height="12" min-height="12">
+          <text text="~CalibrationFeedback" font-size="2.9" align="Center" color="#86EFAC" word-wrapping="true" />
+        </horizontal>
+
+        <horizontal spacing="2" pad-top="2" pad-bottom="2" pref-height="10" min-height="10">
           <action-button text="Calibrer Taille &amp; Bras T-Pose (4s)" on-click="CalibrateTPose" pref-width="74" pref-height="9" />
           <button text="Reset" on-click="ResetCalibration" pref-width="22" pref-height="9" />
         </horizontal>
