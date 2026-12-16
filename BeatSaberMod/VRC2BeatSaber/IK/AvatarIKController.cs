@@ -772,13 +772,14 @@ namespace VRC2BeatSaber.IK
             float worldFloorY = cfg != null ? cfg.FloorOffset : 0f;
             float rootY = worldFloorY - _avatarLowestFootY * scale;
 
-            // 2. Smooth body yaw from head
+            // 2. Natural VRChat-style head rotation freedom (55° free yaw deadzone before body follows!)
             Vector3 headFwd = headRot * Vector3.forward;
             headFwd.y = 0f;
             if (headFwd.sqrMagnitude < 0.001f) headFwd = Vector3.forward;
             headFwd.Normalize();
 
             float targetYaw = Mathf.Atan2(headFwd.x, headFwd.z) * Mathf.Rad2Deg;
+            float dtFrame = Mathf.Clamp(Time.deltaTime, 0.001f, 0.05f);
             if (!_yawInitialized)
             {
                 _smoothedBodyYaw = targetYaw;
@@ -786,9 +787,22 @@ namespace VRC2BeatSaber.IK
             }
             else
             {
+                const float freeHeadYawDeadzone = 55f;
                 float yawDiff = Mathf.DeltaAngle(_smoothedBodyYaw, targetYaw);
-                float followSpeed = Mathf.Abs(yawDiff) > 35f ? 10f : 4.5f;
-                _smoothedBodyYaw = Mathf.LerpAngle(_smoothedBodyYaw, targetYaw, 1f - Mathf.Exp(-followSpeed * Time.deltaTime));
+                float absYaw = Mathf.Abs(yawDiff);
+
+                if (absYaw > freeHeadYawDeadzone)
+                {
+                    // Pull body smoothly only for the excess beyond the 55° free head-turn zone
+                    float desiredBodyYaw = targetYaw - Mathf.Sign(yawDiff) * freeHeadYawDeadzone;
+                    float followSpeed = absYaw > 85f ? 10f : 6.5f;
+                    _smoothedBodyYaw = Mathf.LerpAngle(_smoothedBodyYaw, desiredBodyYaw, 1f - Mathf.Exp(-followSpeed * dtFrame));
+                }
+                else if (_smoothedRootVel.sqrMagnitude > 0.12f)
+                {
+                    // While actively walking, gently align body toward gaze direction
+                    _smoothedBodyYaw = Mathf.LerpAngle(_smoothedBodyYaw, targetYaw, 1f - Mathf.Exp(-2.2f * dtFrame));
+                }
             }
 
             Quaternion bodyYawRot = Quaternion.Euler(0f, _smoothedBodyYaw, 0f);
@@ -842,9 +856,16 @@ namespace VRC2BeatSaber.IK
             if (_chest != null)
                 _chest.rotation = Quaternion.AngleAxis(leanPitch * 0.45f, bodyYawRot * Vector3.right) * _chest.rotation;
 
-            // 6. Neck & Head orientation + exact head position lock
+            // 6. UpperChest subtle twist + Neck & Head free 1:1 orientation + exact head position lock
+            if (_upperChest != null)
+            {
+                float headRelYaw = Mathf.DeltaAngle(_smoothedBodyYaw, targetYaw);
+                float chestTwist = Mathf.Clamp(headRelYaw * 0.18f, -14f, 14f);
+                if (Mathf.Abs(chestTwist) > 0.1f)
+                    _upperChest.rotation = Quaternion.AngleAxis(chestTwist, Vector3.up) * _upperChest.rotation;
+            }
             if (_neck != null)
-                _neck.rotation = Quaternion.Slerp(bodyYawRot, headRot, 0.45f) * _neckRestOffset;
+                _neck.rotation = Quaternion.Slerp(bodyYawRot, headRot, 0.35f) * _neckRestOffset;
             if (_head != null)
             {
                 _head.rotation = headRot * _headRestOffset;
@@ -881,9 +902,10 @@ namespace VRC2BeatSaber.IK
                 cfg != null ? cfg.HandForwardOffset : 0f);
 
             // Beat Saber Saber handle geometry: controller/saber pivot (handlePos) is at the EMITTER (z = 0),
-            // and the visual red/blue handle cylinder extends backward to z = -0.15m (center at z = -0.075m).
-            // Locking the hollow of the closed fist (_leftPalmCenterLocal) onto the exact handle center
-            // guarantees zero gap and exact Media 2 / Media 3 sword-grip placement at any rotation/scale!
+            // and the visual red/blue handle cylinder extends backward along the TRUE SABER AXIS (leftRot/rightRot)
+            // to z = -0.15m (center at z = -0.068m).
+            // IMPORTANT: compute handleCenter along leftRot/rightRot (NEVER leftTargetRot!) so user HandPitch/Roll
+            // pivots the fist cleanly AROUND the saber handle without ever pushing the handle out of the palm!
             bool alignPalm = handsTracked && (cfg == null || cfg.AlignPalmToSaber);
             float handRoll = cfg != null ? cfg.HandRollOffset : 0f;
             float handPitch = cfg != null ? cfg.HandPitchOffset : 0f;
@@ -894,8 +916,8 @@ namespace VRC2BeatSaber.IK
             Quaternion desiredLeftHandRot = leftTargetRot * _leftHandRestOffset;
             Quaternion desiredRightHandRot = rightTargetRot * _rightHandRestOffset;
 
-            Vector3 leftHandleCenter = leftPos + leftTargetRot * (_manifest.leftHandOffset.ToVector3() + extraHandL + (alignPalm ? new Vector3(0f, 0f, -0.075f) : Vector3.zero));
-            Vector3 rightHandleCenter = rightPos + rightTargetRot * (_manifest.rightHandOffset.ToVector3() + extraHandR + (alignPalm ? new Vector3(0f, 0f, -0.075f) : Vector3.zero));
+            Vector3 leftHandleCenter = leftPos + leftRot * (_manifest.leftHandOffset.ToVector3() + extraHandL + (alignPalm ? new Vector3(0f, 0f, -0.068f) : Vector3.zero));
+            Vector3 rightHandleCenter = rightPos + rightRot * (_manifest.rightHandOffset.ToVector3() + extraHandR + (alignPalm ? new Vector3(0f, 0f, -0.068f) : Vector3.zero));
 
             Vector3 leftTargetPos = alignPalm
                 ? leftHandleCenter - desiredLeftHandRot * (_leftPalmCenterLocal * (scale * armScale))
@@ -1207,10 +1229,10 @@ namespace VRC2BeatSaber.IK
             thumbSideUp = thumbSideUp.sqrMagnitude > 0.0001f ? thumbSideUp.normalized : transform.forward;
 
             // 3. Rig-agnostic sword / Beat Saber grip basis (Media 2 & Media 3 grip!):
-            //    When gripping a cylindrical saber handle, the saber blade exits out the thumb/index side
-            //    angled ~42° from the wrist->knuckles line toward thumbSideUp, while the 4 curled fingers
-            //    wrap cleanly around the cylinder and palms face inward (+X left, -X right)!
-            const float gripRad = 42f * Mathf.Deg2Rad;
+            //    When gripping a cylindrical saber handle, the saber runs from pinky (-Z) to thumb/index (+Z)
+            //    angled ~78° from wrist->knuckles toward thumbSideUp (full natural sword grip matching user's tuned wrist angle!),
+            //    while the 4 curled fingers wrap tightly around the cylinder and palms face inward (+X left, -X right)!
+            const float gripRad = 78f * Mathf.Deg2Rad;
             float cosG = Mathf.Cos(gripRad);
             float sinG = Mathf.Sin(gripRad);
             Vector3 saberBladeOnHand = (fingerDir * cosG + thumbSideUp * sinG).normalized;
@@ -1220,17 +1242,17 @@ namespace VRC2BeatSaber.IK
             handRestOffset = Quaternion.Inverse(tposeSaberRot) * hand.rotation;
 
             // 4. Measure exact wrist-to-palm-hollow vector in hand-local space so the closed fist
-            //    locks dead-center onto the Beat Saber handle at any rotation & scale!
+            //    locks dead-center onto the Beat Saber handle cylinder at any rotation & scale!
             float rootScale = Mathf.Max(0.001f, transform.lossyScale.y);
             if (middleRoot != null)
             {
                 float dist = Vector3.Distance(hand.position, middleRoot.position) / rootScale;
-                wristToPalmDist = Mathf.Clamp(dist * 0.58f, 0.03f, 0.085f);
+                wristToPalmDist = Mathf.Clamp(dist * 0.62f, 0.03f, 0.09f);
             }
             else if (indexRoot != null)
             {
                 float dist = Vector3.Distance(hand.position, indexRoot.position) / rootScale;
-                wristToPalmDist = Mathf.Clamp(dist * 0.56f, 0.03f, 0.085f);
+                wristToPalmDist = Mathf.Clamp(dist * 0.60f, 0.03f, 0.09f);
             }
 
             // 5. Compute exact palm normal & rig-agnostic local curl axes for every finger phalanx!
@@ -1239,9 +1261,10 @@ namespace VRC2BeatSaber.IK
             Vector3 palmNormal = isLeft ? ctrlRight : -ctrlRight;
             Vector3 mainCurlAxisWorld = Vector3.Cross(fingerDir, palmNormal).normalized;
 
+            // Hollow of closed fist (where the cylindrical saber handle sits inside the curled fingers!)
             Vector3 palmCenterWorld = hand.position
                 + fingerDir * (wristToPalmDist * rootScale)
-                + palmNormal * (0.026f * rootScale);
+                + palmNormal * (0.032f * rootScale);
             palmCenterLocal = hand.InverseTransformPoint(palmCenterWorld);
 
             void AddFingerChain(Transform rootBone, float proxDeg, float interDeg, float distDeg, Vector3 curlAxisWorld)
