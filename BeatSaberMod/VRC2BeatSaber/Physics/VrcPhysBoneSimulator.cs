@@ -34,12 +34,25 @@ namespace VRC2BeatSaber.Physics
         {
             public Transform transform;
             public Transform parent;
+            public int depth;
             public Quaternion restLocalRot;
             public Vector3 restLocalPos;
             public Vector3 restBoneDirLocal; // Direction from this bone to its child (or endpoint) in local space
+            public Quaternion limitFrameLocal; // Precomputed limit frame (local +Y aligned with restBoneDirLocal * limitRotation)
             public Vector3 localYawAxis;     // Avatar Up axis expressed in bone local space
             public Vector3 localPitchAxis;   // Avatar Right axis expressed in bone local space
             public float boneLength;
+
+            // Pre-evaluated per-node VRChat curve parameters (0-GC in StepSimulation)
+            public float effPull;
+            public float effSpring;
+            public float effStiffness;
+            public float effGravity;
+            public float effGravityFalloff;
+            public float effImmobile;
+            public float effRadius;
+            public float effMaxAngleX;
+            public float effMaxAngleZ;
 
             public Vector3 curTipWorld;
             public Vector3 prevTipWorld;
@@ -139,10 +152,11 @@ namespace VRC2BeatSaber.Physics
                     }
                 }
 
-                BuildChainRecursive(rootTr, rootTr, pb, ignoreSet, allPhysBoneRoots, chain.nodes);
+                BuildChainRecursive(rootTr, rootTr, pb, ignoreSet, allPhysBoneRoots, 0, chain.nodes);
 
                 if (chain.nodes.Count > 0)
                 {
+                    FinalizeChainCurvesAndLimits(chain);
                     _chains.Add(chain);
                     ActiveBoneCount += chain.nodes.Count;
                     if (isTail) HasTailChain = true;
@@ -235,9 +249,10 @@ namespace VRC2BeatSaber.Physics
                 if (covered.Contains(root)) continue;
 
                 var chain = new RuntimeChain { config = cfg, isTail = isTail };
-                BuildChainRecursive(root, root, cfg, new HashSet<Transform>(), allPhysBoneRoots, chain.nodes);
+                BuildChainRecursive(root, root, cfg, new HashSet<Transform>(), allPhysBoneRoots, 0, chain.nodes);
                 if (chain.nodes.Count > 0)
                 {
+                    FinalizeChainCurvesAndLimits(chain);
                     _chains.Add(chain);
                     ActiveBoneCount += chain.nodes.Count;
                     if (isTail) HasTailChain = true;
@@ -272,6 +287,7 @@ namespace VRC2BeatSaber.Physics
             VrcBsPhysBoneData pb,
             HashSet<Transform> ignoreSet,
             HashSet<Transform> allPhysBoneRoots,
+            int depth,
             List<BoneNode> outNodes)
         {
             if (current == null || ignoreSet.Contains(current)) return;
@@ -348,6 +364,7 @@ namespace VRC2BeatSaber.Physics
                 {
                     transform = current,
                     parent = current.parent,
+                    depth = depth,
                     restLocalRot = current.localRotation,
                     restLocalPos = current.localPosition,
                     restBoneDirLocal = localDir,
@@ -361,8 +378,65 @@ namespace VRC2BeatSaber.Physics
 
             foreach (var ch in validChildren)
             {
-                BuildChainRecursive(ch, chainRoot, pb, ignoreSet, allPhysBoneRoots, outNodes);
+                BuildChainRecursive(ch, chainRoot, pb, ignoreSet, allPhysBoneRoots, depth + 1, outNodes);
             }
+        }
+
+        /// <summary>
+        /// Pre-evaluates VRChat AnimationCurve multipliers and limit rotation frames once per chain
+        /// at load time so LateUpdate StepSimulation stays strictly 0-GC at 72/90/120/144 Hz VR.
+        /// </summary>
+        private static void FinalizeChainCurvesAndLimits(RuntimeChain chain)
+        {
+            var pb = chain.config;
+            var nodes = chain.nodes;
+            int maxDepth = 0;
+            for (int i = 0; i < nodes.Count; i++)
+            {
+                if (nodes[i].depth > maxDepth) maxDepth = nodes[i].depth;
+            }
+
+            Quaternion limitRotOffset = Quaternion.Euler(pb.limitRotation.ToVector3());
+            for (int i = 0; i < nodes.Count; i++)
+            {
+                var n = nodes[i];
+                float t = maxDepth > 0 ? Mathf.Clamp01((float)n.depth / maxDepth) : 0f;
+
+                n.effPull = Mathf.Clamp01(pb.pull * EvaluateCurve(pb.pullCurve, t));
+                n.effSpring = Mathf.Clamp01(pb.spring * EvaluateCurve(pb.springCurve, t));
+                n.effStiffness = Mathf.Clamp01(pb.stiffness * EvaluateCurve(pb.stiffnessCurve, t));
+                n.effGravity = pb.gravity * EvaluateCurve(pb.gravityCurve, t);
+                n.effGravityFalloff = Mathf.Clamp01(pb.gravityFalloff * EvaluateCurve(pb.gravityFalloffCurve, t));
+                n.effImmobile = Mathf.Clamp01(pb.immobile * EvaluateCurve(pb.immobileCurve, t));
+                n.effRadius = Mathf.Max(0.001f, pb.radius * EvaluateCurve(pb.radiusCurve, t));
+                n.effMaxAngleX = Mathf.Clamp(pb.maxAngleX * EvaluateCurve(pb.maxAngleXCurve, t), 0f, 175f);
+                n.effMaxAngleZ = Mathf.Clamp(pb.maxAngleZ * EvaluateCurve(pb.maxAngleZCurve, t), 0f, 175f);
+
+                Quaternion alignToRest = Quaternion.FromToRotation(Vector3.up, n.restBoneDirLocal);
+                n.limitFrameLocal = alignToRest * limitRotOffset;
+            }
+        }
+
+        private static float EvaluateCurve(List<VrcBsCurveKey> keys, float t)
+        {
+            if (keys == null || keys.Count == 0) return 1f;
+            if (keys.Count == 1) return keys[0].value;
+            if (t <= keys[0].time) return keys[0].value;
+            int last = keys.Count - 1;
+            if (t >= keys[last].time) return keys[last].value;
+
+            for (int i = 0; i < last; i++)
+            {
+                var k0 = keys[i];
+                var k1 = keys[i + 1];
+                if (t >= k0.time && t <= k1.time)
+                {
+                    float span = k1.time - k0.time;
+                    if (span <= 0.00001f) return k1.value;
+                    return Mathf.Lerp(k0.value, k1.value, (t - k0.time) / span);
+                }
+            }
+            return keys[last].value;
         }
 
         public void ResetPose()
@@ -432,15 +506,7 @@ namespace VRC2BeatSaber.Physics
                 var pb = chain.config;
                 var nodes = chain.nodes;
                 int nodeCount = nodes.Count;
-
-                float pull = Mathf.Clamp01(pb.pull);
-                float spring = Mathf.Clamp01(pb.spring) * intensity;
-                float stiffness = Mathf.Clamp01(pb.stiffness);
-                float immobile = Mathf.Clamp01(pb.immobile);
-                float gravity = pb.gravity * gravityScale * intensity;
-
-                float damping = Mathf.Clamp01(Mathf.Lerp(0.08f, 0.92f, spring));
-                float pullFactor = 1f - Mathf.Pow(1f - Mathf.Clamp(pull * 0.45f + stiffness * 0.25f, 0.02f, 0.92f), dtNorm);
+                bool isAdvanced = pb.integrationType == 1;
 
                 // Normalize traveling-wave amplitude across multi-segment tails (e.g. 9 segments -> smooth S-curve)
                 float tailSegScale = chain.isTail ? (1f / Mathf.Max(1f, nodeCount * 0.32f)) : 1f;
@@ -493,6 +559,21 @@ namespace VRC2BeatSaber.Physics
                         continue;
                     }
 
+                    // Per-node curve-evaluated VRChat parameters (0-GC)
+                    float pull = n.effPull;
+                    float spring = Mathf.Clamp01(n.effSpring * intensity);
+                    float stiffness = n.effStiffness;
+                    float immobile = n.effImmobile;
+                    float gravity = n.effGravity * gravityScale * intensity;
+
+                    float damping = isAdvanced
+                        ? Mathf.Clamp01(Mathf.Lerp(0.18f, 0.95f, spring))
+                        : Mathf.Clamp01(Mathf.Lerp(0.08f, 0.92f, spring));
+                    float pullBase = isAdvanced
+                        ? Mathf.Clamp(pull * 0.50f + stiffness * 0.35f, 0.02f, 0.95f)
+                        : Mathf.Clamp(pull * 0.45f + stiffness * 0.25f, 0.02f, 0.92f);
+                    float pullFactor = 1f - Mathf.Pow(1f - pullBase, dtNorm);
+
                     Vector3 boneOrigin = n.transform.position;
                     float worldScale = Mathf.Max(0.001f, n.transform.lossyScale.y);
                     float worldLen = n.boneLength * worldScale;
@@ -536,7 +617,7 @@ namespace VRC2BeatSaber.Physics
                     if (Mathf.Abs(gravity) > 0.0001f)
                     {
                         float upAlign = Mathf.Abs(Vector3.Dot(restDirWorld, Vector3.up));
-                        float gEff = gravity * (1f - Mathf.Clamp01(pb.gravityFalloff) * upAlign);
+                        float gEff = gravity * (1f - n.effGravityFalloff * upAlign);
                         nextTip += Vector3.down * (gEff * worldLen * 9.81f * dt * dt * 2.5f);
                     }
 
@@ -548,19 +629,11 @@ namespace VRC2BeatSaber.Physics
                     float dist = dir.magnitude;
                     dir = dist > 0.00001f ? (dir / dist) : restDirWorld;
 
-                    // Apply angle limit (VRC Cone / Hinge / Polar)
+                    // Apply VRChat rotation limits (1=Angle/Cone, 2=Hinge, 3=Polar) with limitRotation frame
                     if (pb.limitType > 0)
                     {
-                        float maxAngle = Mathf.Clamp(pb.maxAngleX, 0f, 175f);
-                        float angle = Vector3.Angle(restDirWorld, dir);
-                        if (angle > maxAngle && angle > 0.001f)
-                        {
-                            Vector3 axis = Vector3.Cross(restDirWorld, dir);
-                            if (axis.sqrMagnitude > 0.00001f)
-                            {
-                                dir = (Quaternion.AngleAxis(maxAngle, axis.normalized) * restDirWorld).normalized;
-                            }
-                        }
+                        Quaternion limitFrameWorld = n.transform.rotation * n.limitFrameLocal;
+                        dir = ApplyRotationLimit(dir, limitFrameWorld, pb.limitType, n.effMaxAngleX, n.effMaxAngleZ);
                     }
 
                     nextTip = boneOrigin + dir * worldLen;
@@ -568,7 +641,7 @@ namespace VRC2BeatSaber.Physics
                     // Resolve VRCPhysBoneColliders
                     if (useColliders && pb.allowCollision && chain.colliders.Count > 0)
                     {
-                        float boneRad = pb.radius * worldScale;
+                        float boneRad = n.effRadius * worldScale;
                         for (int k = 0; k < chain.colliders.Count; k++)
                         {
                             nextTip = ResolveCollider(nextTip, boneRad, chain.colliders[k]);
@@ -587,6 +660,76 @@ namespace VRC2BeatSaber.Physics
                     n.curTipWorld = boneOrigin + finalDir * worldLen;
                 }
             }
+        }
+
+        /// <summary>
+        /// Enforces VRChat PhysBone rotation limits in the bone's precomputed limitRotation frame
+        /// (local +Y = limit center, local X = pitch/hinge swing, local Z = yaw).
+        /// </summary>
+        private static Vector3 ApplyRotationLimit(
+            Vector3 worldDir,
+            Quaternion limitFrameWorld,
+            int limitType,
+            float maxAngleX,
+            float maxAngleZ)
+        {
+            Vector3 localDir = Quaternion.Inverse(limitFrameWorld) * worldDir;
+            float mag = localDir.magnitude;
+            if (mag < 0.00001f) return limitFrameWorld * Vector3.up;
+            localDir /= mag;
+
+            if (limitType == 1) // Angle (Cone)
+            {
+                float angle = Vector3.Angle(Vector3.up, localDir);
+                if (angle > maxAngleX && angle > 0.001f)
+                {
+                    Vector3 axis = Vector3.Cross(Vector3.up, localDir);
+                    if (axis.sqrMagnitude > 0.00001f)
+                    {
+                        localDir = (Quaternion.AngleAxis(maxAngleX, axis.normalized) * Vector3.up).normalized;
+                    }
+                    else
+                    {
+                        localDir = Vector3.up;
+                    }
+                }
+            }
+            else if (limitType == 2) // Hinge (single-axis swing in X-Y plane)
+            {
+                float xySq = localDir.x * localDir.x + localDir.y * localDir.y;
+                if (xySq < 0.000001f)
+                {
+                    localDir = Vector3.up;
+                }
+                else
+                {
+                    float swingDeg = Mathf.Atan2(localDir.x, localDir.y) * Mathf.Rad2Deg;
+                    swingDeg = Mathf.Clamp(swingDeg, -maxAngleX, maxAngleX);
+                    float rad = swingDeg * Mathf.Deg2Rad;
+                    localDir = new Vector3(Mathf.Sin(rad), Mathf.Cos(rad), 0f);
+                }
+            }
+            else if (limitType == 3) // Polar (separate pitch maxAngleX and yaw maxAngleZ)
+            {
+                float maxPitch = Mathf.Clamp(maxAngleX, 0f, 175f);
+                float maxYaw = Mathf.Clamp(maxAngleZ, 0f, 89.5f);
+
+                float yawDeg = Mathf.Asin(Mathf.Clamp(localDir.x, -1f, 1f)) * Mathf.Rad2Deg;
+                float pitchDeg = Mathf.Atan2(localDir.z, localDir.y) * Mathf.Rad2Deg;
+
+                yawDeg = Mathf.Clamp(yawDeg, -maxYaw, maxYaw);
+                pitchDeg = Mathf.Clamp(pitchDeg, -maxPitch, maxPitch);
+
+                float yawRad = yawDeg * Mathf.Deg2Rad;
+                float pitchRad = pitchDeg * Mathf.Deg2Rad;
+                float cosYaw = Mathf.Cos(yawRad);
+                localDir = new Vector3(
+                    Mathf.Sin(yawRad),
+                    cosYaw * Mathf.Cos(pitchRad),
+                    cosYaw * Mathf.Sin(pitchRad));
+            }
+
+            return (limitFrameWorld * localDir).normalized;
         }
 
         private static Vector3 ResolveCollider(Vector3 point, float boneRadius, RuntimeCollider col)

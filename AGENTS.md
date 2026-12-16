@@ -15,6 +15,7 @@ description: Operating manual for AI coding agents working on VRC2BeatSaber (Uni
   2. **Clean VR Visuals & High FPS**: Automatic conversion of heavy VRChat shaders (Poiyomi/lilToon/Standard) to lightweight Beat Saber Toon shaders, clean headless 1st-person view (VR HMD + PC camera), full head in 3rd-person Camera2 and the 3D Menu Mirror.
   3. **Simple, Practical VR Body & Calibration**: Lightweight 3-point VR tracking (no FBT required), automatic floor leveling, timed height/T-pose calibration, and optional saber-aligned closed hands.
 - **Explicit Non-Goals (Keep Scope Lean)**:
+  - **No VRChat interactions** — NO PhysBone grabbing, NO posing, NO stretch/squish, NO `VRCContactSender`/`VRCContactReceiver` (never grab the tail/ears; strip contact-only GameObjects during Unity export).
   - **No complex hand gesture systems / VRChat FX hand animations / finger tracking** — hands only need simple static/relaxed saber grip alignment, never complex VRChat hand pose layers.
   - **No Full-Body Tracking (FBT)** complexity for now — prioritize rock-solid 90–144 Hz VR FPS.
 
@@ -86,6 +87,7 @@ VRC2BeatSaber/
 - Never modify source avatar prefabs, materials, meshes, or textures in-place during Unity export (export MUST operate on a temporary clone and delete `Assets/_VRC2BS_TempBuild` in `finally`).
 - Never introduce a MonoBehaviour script dependency across the `.vrcbs` AssetBundle boundary (all metadata MUST travel via `vrcbs_manifest.json`).
 - Never leave Beat Saber 1st-person head triangles visible in VR HMD or PC 1st-person cameras.
+- Never implement or preserve VRChat interaction mechanics (PhysBone grabbing/posing/stretch/squish, VRC Contacts).
 - Never claim a build or fix works without running `.\scripts\verify-all.ps1` (and checking `.\scripts\inspect-bs-logs.ps1` after live tests).
 
 ## 5. Spec-Driven Development (SDD) Loop

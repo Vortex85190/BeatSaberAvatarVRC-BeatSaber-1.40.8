@@ -253,6 +253,13 @@ namespace VRC2BeatSaber.Editor
                 if (settings.removeAudioAndLights)
                     RemoveHeavyNonAvatarComponents(clone);
 
+                // Strip VRChat interaction/contact-only GameObjects (no grabbing/posing/VRC Contacts in Beat Saber)
+                manifest.stats.removedContactObjects = RemoveVrcContactAndInteractionObjects(
+                    clone.transform,
+                    anim,
+                    physBoneResolved.Select(x => x.rootTr),
+                    colliderResolved.Select(x => x.rootTr));
+
                 // Remove missing scripts & VRC/non-standard scripts
                 manifest.stats.removedMissingScripts = RemoveMissingAndVrcScripts(clone, settings.removeVrcAndUnknownScripts);
 
@@ -463,6 +470,109 @@ namespace VRC2BeatSaber.Editor
             foreach (var c in root.GetComponentsInChildren<Camera>(true)) UnityEngine.Object.DestroyImmediate(c);
             foreach (var c in root.GetComponentsInChildren<Collider>(true)) UnityEngine.Object.DestroyImmediate(c);
             foreach (var c in root.GetComponentsInChildren<Rigidbody>(true)) UnityEngine.Object.DestroyImmediate(c);
+        }
+
+        /// <summary>
+        /// Strips VRChat interaction/contact-only GameObjects (VRCContactSender, VRCContactReceiver,
+        /// Contact_*, ContactPoint, headpat/boop/grab triggers) while strictly protecting all
+        /// visible meshes, Humanoid bones, PhysBones, and PhysBoneColliders.
+        /// </summary>
+        private static int RemoveVrcContactAndInteractionObjects(
+            Transform root,
+            Animator anim,
+            IEnumerable<Transform> physBoneRoots,
+            IEnumerable<Transform> colliderRoots)
+        {
+            var protectedSet = new HashSet<Transform> { root };
+
+            void ProtectWithAncestors(Transform t)
+            {
+                Transform cur = t;
+                while (cur != null)
+                {
+                    if (!protectedSet.Add(cur)) break;
+                    if (cur == root) break;
+                    cur = cur.parent;
+                }
+            }
+
+            void ProtectSubtree(Transform t)
+            {
+                if (t == null) return;
+                ProtectWithAncestors(t);
+                foreach (var child in t.GetComponentsInChildren<Transform>(true))
+                    protectedSet.Add(child);
+            }
+
+            if (anim != null)
+            {
+                ProtectWithAncestors(anim.transform);
+                if (anim.isHuman)
+                {
+                    foreach (HumanBodyBones hb in Enum.GetValues(typeof(HumanBodyBones)))
+                    {
+                        if (hb == HumanBodyBones.LastBone) continue;
+                        var bt = anim.GetBoneTransform(hb);
+                        if (bt != null) ProtectWithAncestors(bt);
+                    }
+                }
+            }
+
+            foreach (var r in root.GetComponentsInChildren<Renderer>(true))
+                ProtectWithAncestors(r.transform);
+
+            if (physBoneRoots != null)
+            {
+                foreach (var pbRoot in physBoneRoots)
+                    ProtectSubtree(pbRoot);
+            }
+
+            if (colliderRoots != null)
+            {
+                foreach (var colRoot in colliderRoots)
+                    ProtectWithAncestors(colRoot);
+            }
+
+            var toDelete = new List<GameObject>();
+            foreach (var tr in root.GetComponentsInChildren<Transform>(true))
+            {
+                if (tr == null || protectedSet.Contains(tr)) continue;
+
+                bool hasContactComp = false;
+                foreach (var comp in tr.GetComponents<Component>())
+                {
+                    if (comp == null) continue;
+                    string tn = comp.GetType().Name;
+                    if (tn == "VRCContactSender" || tn == "VRCContactReceiver")
+                    {
+                        hasContactComp = true;
+                        break;
+                    }
+                }
+
+                string lower = tr.name.ToLowerInvariant();
+                bool isContactNamed = lower.Contains("contact") ||
+                                      lower.Contains("headpat") ||
+                                      lower.Contains("boop") ||
+                                      lower.Contains("pat_receiver") ||
+                                      lower.Contains("grab_point");
+
+                if (hasContactComp || isContactNamed)
+                {
+                    toDelete.Add(tr.gameObject);
+                }
+            }
+
+            int removed = 0;
+            foreach (var go in toDelete)
+            {
+                if (go != null)
+                {
+                    UnityEngine.Object.DestroyImmediate(go);
+                    removed++;
+                }
+            }
+            return removed;
         }
 
         private static int RemoveMissingAndVrcScripts(GameObject root, bool removeNonUnityScripts)

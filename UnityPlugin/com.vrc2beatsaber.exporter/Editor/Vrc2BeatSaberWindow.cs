@@ -181,13 +181,21 @@ namespace VRC2BeatSaber.Editor
             for (int i = 0; i < _physBones.Count; i++)
             {
                 var pb = _physBones[i];
+                int curveCount = CountNonEmptyCurves(pb);
+                string limitLabel = pb.limitType switch
+                {
+                    1 => $"Angle ({pb.maxAngleX:F0}°)",
+                    2 => $"Hinge (±{pb.maxAngleX:F0}°)",
+                    3 => $"Polar (±{pb.maxAngleX:F0}° / ±{pb.maxAngleZ:F0}°)",
+                    _ => "None"
+                };
                 EditorGUILayout.BeginVertical(EditorStyles.helpBox);
                 EditorGUILayout.BeginHorizontal();
                 _physBoneEnabled[i] = EditorGUILayout.ToggleLeft($"{pb.name}  [{pb.source}]", _physBoneEnabled[i], EditorStyles.boldLabel);
                 GUILayout.FlexibleSpace();
                 EditorGUILayout.LabelField($"Pull:{pb.pull:F2} Spring:{pb.spring:F2} Grav:{pb.gravity:F2}", EditorStyles.miniLabel, GUILayout.Width(195));
                 EditorGUILayout.EndHorizontal();
-                EditorGUILayout.LabelField($"Root: {pb.rootTransformPath}  |  Limit: {pb.limitType} ({pb.maxAngleX:F0}°)  |  Colliders: {pb.colliderIndices.Count}", EditorStyles.miniLabel);
+                EditorGUILayout.LabelField($"Root: {pb.rootTransformPath}  |  Limit: {limitLabel}  |  Courbes: {curveCount}  |  Colliders: {pb.colliderIndices.Count}", EditorStyles.miniLabel);
                 EditorGUILayout.EndVertical();
             }
         }
@@ -265,7 +273,7 @@ namespace VRC2BeatSaber.Editor
                         $"Matériaux convertis : {st.convertedShaders} (VRCBS/BeatSaberToon)\n" +
                         $"PhysBones exportés : {st.physBoneCount}  |  Colliders : {st.colliderCount}\n" +
                         $"Vêtements fusionnés : {st.mergedClothingBones} bones  |  Contraintes (lunettes/props) : {st.resolvedConstraints}\n" +
-                        $"Scripts nettoyés : {st.removedMissingScripts}  |  BlendShapes retirés : {st.strippedBlendShapes}",
+                        $"Scripts nettoyés : {st.removedMissingScripts}  |  Contacts VRC supprimés : {st.removedContactObjects}  |  BlendShapes retirés : {st.strippedBlendShapes}",
                         MessageType.Info);
 
                     if (GUILayout.Button("Ouvrir le dossier d'export"))
@@ -321,6 +329,22 @@ namespace VRC2BeatSaber.Editor
             }
 
             _lastExport = VrcAvatarOptimizer.Export(_avatarRoot, _settings, selectedPhysBones, _colliders);
+        }
+
+        private static int CountNonEmptyCurves(VrcBsPhysBoneData pb)
+        {
+            if (pb == null) return 0;
+            int n = 0;
+            if (pb.pullCurve != null && pb.pullCurve.Count > 0) n++;
+            if (pb.springCurve != null && pb.springCurve.Count > 0) n++;
+            if (pb.stiffnessCurve != null && pb.stiffnessCurve.Count > 0) n++;
+            if (pb.gravityCurve != null && pb.gravityCurve.Count > 0) n++;
+            if (pb.gravityFalloffCurve != null && pb.gravityFalloffCurve.Count > 0) n++;
+            if (pb.immobileCurve != null && pb.immobileCurve.Count > 0) n++;
+            if (pb.radiusCurve != null && pb.radiusCurve.Count > 0) n++;
+            if (pb.maxAngleXCurve != null && pb.maxAngleXCurve.Count > 0) n++;
+            if (pb.maxAngleZCurve != null && pb.maxAngleZCurve.Count > 0) n++;
+            return n;
         }
 
         private static string DetectDefaultBeatSaberAvatarFolder()

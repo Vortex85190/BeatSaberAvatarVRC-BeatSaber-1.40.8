@@ -262,7 +262,18 @@ namespace VRC2BeatSaber.Editor
                     maxAngleX = GetFloat(so, "maxAngleX", 45f),
                     maxAngleZ = GetFloat(so, "maxAngleZ", 45f),
                     limitRotation = Vec3Data.FromVector3(GetVec3(so, "limitRotation", Vector3.zero)),
+                    pullCurve = GetCurve(so, "pullCurve"),
+                    springCurve = GetCurve(so, "springCurve"),
+                    stiffnessCurve = GetCurve(so, "stiffnessCurve"),
+                    gravityCurve = GetCurve(so, "gravityCurve"),
+                    gravityFalloffCurve = GetCurve(so, "gravityFalloffCurve"),
+                    immobileCurve = GetCurve(so, "immobileCurve"),
+                    radiusCurve = GetCurve(so, "radiusCurve"),
+                    maxAngleXCurve = GetCurve(so, "maxAngleXCurve"),
+                    maxAngleZCurve = GetCurve(so, "maxAngleZCurve"),
                 };
+                // Note: VRChat interaction fields (allowGrabbing, allowPosing, grabMovement,
+                // maxStretch, maxSquish) are intentionally excluded by project constitution.
 
                 var ignores = so.FindProperty("ignoreTransforms");
                 if (ignores != null && ignores.isArray)
@@ -502,7 +513,7 @@ namespace VRC2BeatSaber.Editor
                     continue;
                 }
 
-                // 4) VRCPhysBone detection
+                // 4) VRCPhysBone detection (intentionally ignores grab/pose/stretch/contact interaction fields)
                 if (block.Contains("pull:") && block.Contains("spring:") && block.Contains("stiffness:") && block.Contains("rootTransform:"))
                 {
                     // Skip disabled components
@@ -540,6 +551,15 @@ namespace VRC2BeatSaber.Editor
                         limitType = ReadYamlInt(block, "limitType", 0),
                         maxAngleX = ReadYamlFloat(block, "maxAngleX", 45f),
                         maxAngleZ = ReadYamlFloat(block, "maxAngleZ", 45f),
+                        pullCurve = ReadYamlCurve(block, "pullCurve"),
+                        springCurve = ReadYamlCurve(block, "springCurve"),
+                        stiffnessCurve = ReadYamlCurve(block, "stiffnessCurve"),
+                        gravityCurve = ReadYamlCurve(block, "gravityCurve"),
+                        gravityFalloffCurve = ReadYamlCurve(block, "gravityFalloffCurve"),
+                        immobileCurve = ReadYamlCurve(block, "immobileCurve"),
+                        radiusCurve = ReadYamlCurve(block, "radiusCurve"),
+                        maxAngleXCurve = ReadYamlCurve(block, "maxAngleXCurve"),
+                        maxAngleZCurve = ReadYamlCurve(block, "maxAngleZCurve"),
                     };
 
                     if (TryReadYamlVec3(block, "endpointPosition", out Vector3 ep))
@@ -815,6 +835,26 @@ namespace VRC2BeatSaber.Editor
             return def;
         }
 
+        private static List<VrcBsCurveKey> GetCurve(SerializedObject so, string name)
+        {
+            var list = new List<VrcBsCurveKey>();
+            var p = so.FindProperty(name);
+            if (p == null || p.propertyType != SerializedPropertyType.AnimationCurve)
+                return list;
+
+            AnimationCurve curve = p.animationCurveValue;
+            if (curve == null || curve.length == 0)
+                return list;
+
+            var keys = curve.keys;
+            for (int i = 0; i < keys.Length; i++)
+            {
+                list.Add(new VrcBsCurveKey(keys[i].time, keys[i].value));
+            }
+            list.Sort((a, b) => a.time.CompareTo(b.time));
+            return list;
+        }
+
         // --- YAML Parsing Helpers ---
         private static bool TryReadYamlFileId(string block, string fieldName, out ulong fileId)
         {
@@ -892,6 +932,82 @@ namespace VRC2BeatSaber.Editor
             int lineEnd = block.IndexOf('\n', colon + 1);
             string val = (lineEnd > 0 ? block.Substring(colon + 1, lineEnd - colon - 1) : block.Substring(colon + 1)).Trim();
             return int.TryParse(val, NumberStyles.Integer, CultureInfo.InvariantCulture, out int v) ? v : def;
+        }
+
+        private static List<VrcBsCurveKey> ReadYamlCurve(string block, string fieldName)
+        {
+            var list = new List<VrcBsCurveKey>();
+            int idx = block.IndexOf("\n  " + fieldName + ":", StringComparison.Ordinal);
+            if (idx < 0) return list;
+
+            int pos = block.IndexOf('\n', idx + 1);
+            if (pos < 0) return list;
+            pos++;
+
+            bool inCurveArray = false;
+            bool hasTime = false;
+            float curTime = 0f;
+
+            while (pos < block.Length)
+            {
+                int nextNl = block.IndexOf('\n', pos);
+                string rawLine = nextNl >= 0 ? block.Substring(pos, nextNl - pos) : block.Substring(pos);
+                string line = rawLine.TrimEnd('\r');
+
+                // End of this field's indented YAML subtree
+                if (!line.StartsWith("    ", StringComparison.Ordinal))
+                    break;
+
+                string trimmed = line.Trim();
+                if (!inCurveArray)
+                {
+                    if (trimmed.StartsWith("m_Curve:", StringComparison.Ordinal))
+                    {
+                        if (trimmed.Contains("[]"))
+                            return list;
+                        inCurveArray = true;
+                    }
+                }
+                else
+                {
+                    if (trimmed.StartsWith("m_PreInfinity:", StringComparison.Ordinal) ||
+                        trimmed.StartsWith("m_PostInfinity:", StringComparison.Ordinal) ||
+                        trimmed.StartsWith("m_RotationOrder:", StringComparison.Ordinal))
+                    {
+                        break;
+                    }
+
+                    if (trimmed.StartsWith("- ", StringComparison.Ordinal))
+                    {
+                        hasTime = false;
+                    }
+                    else if (trimmed.StartsWith("time:", StringComparison.Ordinal))
+                    {
+                        string valStr = trimmed.Substring(5).Trim();
+                        if (float.TryParse(valStr, NumberStyles.Float, CultureInfo.InvariantCulture, out float t))
+                        {
+                            curTime = t;
+                            hasTime = true;
+                        }
+                    }
+                    else if (hasTime && trimmed.StartsWith("value:", StringComparison.Ordinal))
+                    {
+                        string valStr = trimmed.Substring(6).Trim();
+                        if (float.TryParse(valStr, NumberStyles.Float, CultureInfo.InvariantCulture, out float v))
+                        {
+                            list.Add(new VrcBsCurveKey(curTime, v));
+                            hasTime = false;
+                        }
+                    }
+                }
+
+                if (nextNl < 0) break;
+                pos = nextNl + 1;
+            }
+
+            if (list.Count > 1)
+                list.Sort((a, b) => a.time.CompareTo(b.time));
+            return list;
         }
     }
 }

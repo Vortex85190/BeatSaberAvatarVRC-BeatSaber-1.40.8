@@ -89,13 +89,13 @@ $unityManifest = Get-Content (Join-Path $repoRoot "UnityPlugin\com.vrc2beatsaber
 $bsManifest = Get-Content (Join-Path $repoRoot "BeatSaberMod\VRC2BeatSaber\Models\VrcBsManifest.cs") -Raw
 
 function Get-ClassFields([string]$src, [string]$className) {
-    $m = [regex]::Match($src, "class\s+$className\s*\{(?<body>[\s\S]*?)\n    \}")
+    $m = [regex]::Match($src, "(?:class|struct)\s+$className\s*\{(?<body>[\s\S]*?)\n    \}")
     if (-not $m.Success) { return @() }
     return [regex]::Matches($m.Groups["body"].Value, "public\s+[\w<>.\[\]]+\s+(\w+)\s*(?:=|;)") |
         ForEach-Object { $_.Groups[1].Value } | Where-Object { $_ -ne "stats" } | Sort-Object -Unique
 }
 
-foreach ($cls in @("VrcBsAvatarManifest", "VrcBsHumanoidBoneMap", "VrcBsVisemeMap", "VrcBsPhysBoneData", "VrcBsColliderData")) {
+foreach ($cls in @("VrcBsAvatarManifest", "VrcBsHumanoidBoneMap", "VrcBsVisemeMap", "VrcBsCurveKey", "VrcBsPhysBoneData", "VrcBsColliderData")) {
     $uFields = Get-ClassFields $unityManifest $cls
     $bFields = Get-ClassFields $bsManifest $cls
     $diff = Compare-Object $uFields $bFields

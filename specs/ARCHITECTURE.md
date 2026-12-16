@@ -57,7 +57,7 @@ Key sections:
 - **Humanoid Bone Paths (`bones`)**: relative paths from `AvatarRoot` (`hips`, `spine`, `chest`, `upperChest`, `neck`, `head`, `jaw`, shoulders/arms/hands, legs/feet/toes).
 - **1st-Person Hide Hints**: `firstPersonHiddenBonePaths`, `firstPersonHiddenRendererPaths`.
 - **Face Animation**: `blinkRendererPath`, `blinkBlendShapeNames`, `lipSyncRendererPath`, `visemes` (`aa`, `oh`, `ou`, `ih`, `ee`, `ch`, `ss`).
-- **Physics**: `physBones[]` (VRC parameters: `rootTransformPath`, `ignoreTransformPaths`, `ignoreOtherPhysBones`, `endpointPosition`, `multiChildType`, `pull`, `spring`, `stiffness`, `gravity`, `gravityFalloff`, `immobileType`, `immobile`, `allowCollision`, `radius`, `colliderIndices`, `limitType`, `maxAngleX`, `maxAngleZ`) and `colliders[]` (`shapeType` Sphere/Capsule/Plane, `radius`, `height`, `position`, `rotationEuler`, `insideBounds`).
+- **Physics**: `physBones[]` (VRC parameters: `rootTransformPath`, `ignoreTransformPaths`, `ignoreOtherPhysBones`, `endpointPosition`, `multiChildType`, `integrationType`, `pull`, `spring`, `stiffness`, `gravity`, `gravityFalloff`, `immobileType`, `immobile`, `allowCollision`, `radius`, `colliderIndices`, `limitType` [None/Angle/Hinge/Polar], `maxAngleX`, `maxAngleZ`, `limitRotation`, plus 9 optional `VrcBsCurveKey[]` curves: `pullCurve`, `springCurve`, `stiffnessCurve`, `gravityCurve`, `gravityFalloffCurve`, `immobileCurve`, `radiusCurve`, `maxAngleXCurve`, `maxAngleZCurve`; zero grab/pose/contact interaction fields) and `colliders[]` (`shapeType` Sphere/Capsule/Plane, `radius`, `height`, `position`, `rotationEuler`, `insideBounds`).
 
 ## 3. Per-Frame Runtime Execution Order
 

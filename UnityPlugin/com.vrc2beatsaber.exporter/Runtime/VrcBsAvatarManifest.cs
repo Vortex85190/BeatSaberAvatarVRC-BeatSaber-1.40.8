@@ -101,6 +101,19 @@ namespace VRC2BeatSaber
     }
 
     [Serializable]
+    public struct VrcBsCurveKey
+    {
+        public float time;
+        public float value;
+
+        public VrcBsCurveKey(float time, float value)
+        {
+            this.time = time;
+            this.value = value;
+        }
+    }
+
+    [Serializable]
     public class VrcBsPhysBoneData
     {
         public string name = "";
@@ -128,6 +141,18 @@ namespace VRC2BeatSaber
         public float maxAngleX = 45f;
         public float maxAngleZ = 45f;
         public Vec3Data limitRotation = Vec3Data.Zero;
+
+        // Optional VRChat AnimationCurve multipliers along chain depth t in [0..1]
+        // Empty list => constant multiplier 1.0 (100% backwards-compatible with formatVersion=1)
+        public List<VrcBsCurveKey> pullCurve = new List<VrcBsCurveKey>();
+        public List<VrcBsCurveKey> springCurve = new List<VrcBsCurveKey>();
+        public List<VrcBsCurveKey> stiffnessCurve = new List<VrcBsCurveKey>();
+        public List<VrcBsCurveKey> gravityCurve = new List<VrcBsCurveKey>();
+        public List<VrcBsCurveKey> gravityFalloffCurve = new List<VrcBsCurveKey>();
+        public List<VrcBsCurveKey> immobileCurve = new List<VrcBsCurveKey>();
+        public List<VrcBsCurveKey> radiusCurve = new List<VrcBsCurveKey>();
+        public List<VrcBsCurveKey> maxAngleXCurve = new List<VrcBsCurveKey>();
+        public List<VrcBsCurveKey> maxAngleZCurve = new List<VrcBsCurveKey>();
     }
 
     [Serializable]
@@ -168,6 +193,7 @@ namespace VRC2BeatSaber
         public int mergedClothingBones;
         public int resolvedConstraints;
         public int removedMissingScripts;
+        public int removedContactObjects;
         public int strippedBlendShapes;
     }
 }

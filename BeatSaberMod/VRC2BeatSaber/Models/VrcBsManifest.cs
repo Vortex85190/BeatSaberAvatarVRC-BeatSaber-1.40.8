@@ -104,6 +104,19 @@ namespace VRC2BeatSaber.Models
     }
 
     [Serializable]
+    public struct VrcBsCurveKey
+    {
+        public float time;
+        public float value;
+
+        public VrcBsCurveKey(float time, float value)
+        {
+            this.time = time;
+            this.value = value;
+        }
+    }
+
+    [Serializable]
     public class VrcBsPhysBoneData
     {
         public string name = "";
@@ -131,6 +144,16 @@ namespace VRC2BeatSaber.Models
         public float maxAngleX = 45f;
         public float maxAngleZ = 45f;
         public Vec3Data limitRotation = new Vec3Data();
+
+        public List<VrcBsCurveKey> pullCurve = new List<VrcBsCurveKey>();
+        public List<VrcBsCurveKey> springCurve = new List<VrcBsCurveKey>();
+        public List<VrcBsCurveKey> stiffnessCurve = new List<VrcBsCurveKey>();
+        public List<VrcBsCurveKey> gravityCurve = new List<VrcBsCurveKey>();
+        public List<VrcBsCurveKey> gravityFalloffCurve = new List<VrcBsCurveKey>();
+        public List<VrcBsCurveKey> immobileCurve = new List<VrcBsCurveKey>();
+        public List<VrcBsCurveKey> radiusCurve = new List<VrcBsCurveKey>();
+        public List<VrcBsCurveKey> maxAngleXCurve = new List<VrcBsCurveKey>();
+        public List<VrcBsCurveKey> maxAngleZCurve = new List<VrcBsCurveKey>();
     }
 
     [Serializable]

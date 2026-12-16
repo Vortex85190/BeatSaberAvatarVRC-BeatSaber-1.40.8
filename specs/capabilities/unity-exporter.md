@@ -10,10 +10,12 @@
 - **WHEN** the user triggers an avatar export, **THE SYSTEM SHALL** instantiate a temporary clone at world origin, perform all edits on the clone and temporary assets in `Assets/_VRC2BS_TempBuild`, and delete both the clone and temporary directory in a `finally` block without modifying source assets.
 - **WHEN** `removeInactiveObjects` is enabled, **THE SYSTEM SHALL** remove disabled toggle GameObjects from the clone before mesh/material processing.
 - **WHEN** `removeVrcAndUnknownScripts` is enabled, **THE SYSTEM SHALL** strip all missing scripts and non-`UnityEngine` `MonoBehaviour` components after extracting their metadata.
+- **WHEN** exporting an avatar, **THE SYSTEM SHALL** NEVER extract or simulate VRChat interaction features (`allowGrabbing`, `allowPosing`, `grabMovement`, `maxStretch`, `maxSquish`, `VRCContactSender`, `VRCContactReceiver`), AND **SHALL** strip VRChat contact/interaction-only GameObjects (`VRCContactSender`/`VRCContactReceiver` or `*contact*`/`headpat`/`boop`/`grab_point` objects with no Renderer, Animator, or Humanoid/PhysBone/Collider descendants), recording the count in `stats.removedContactObjects`.
 
 ### E2. VRChat PhysBones & Colliders Extraction (With or Without VRC SDK)
 - **WHEN** VRChat SDK3 is installed, **THE SYSTEM SHALL** read `VRCPhysBone`, `VRCPhysBoneCollider`, `DynamicBone`, `DynamicBoneCollider`, and `VRCAvatarDescriptor` via `SerializedObject` without hard assembly references.
 - **WHEN** VRChat SDK3 is NOT installed and missing scripts are present, **THE SYSTEM SHALL** parse the source `.unity` scene or `.prefab` YAML using Unity's `m_LocalIdentfierInFile` (`InspectorMode.Debug`) + `GlobalObjectId` to recover all enabled `VRCPhysBone`, `VRCPhysBoneCollider`, and `VRCAvatarDescriptor.ViewPosition` references — including stripped `PrefabInstance` Armature transforms.
+- **WHEN** extracting a `VRCPhysBone` (live or YAML), **THE SYSTEM SHALL** extract all 9 VRChat `AnimationCurve`s (`pullCurve`, `springCurve`, `stiffnessCurve`, `gravityCurve`, `gravityFalloffCurve`, `immobileCurve`, `radiusCurve`, `maxAngleXCurve`, `maxAngleZCurve`) as sorted `VrcBsCurveKey` (`time`, `value`) lists into `vrcbs_manifest.json` (`formatVersion = 1`, empty lists when unset for backwards compatibility).
 - **WHEN** the user clicks furry bone auto-detection, **THE SYSTEM SHALL** heuristically add PhysBone chains for uncovered furry bone names (`ear`, `tail`, `fluff`, `fur`, `cheek`, `whisker`, `hair`, `wing`, `skirt`, `ribbon`, etc.).
 
 ### E3. Clothing Armature Merging & Constraint Baking
