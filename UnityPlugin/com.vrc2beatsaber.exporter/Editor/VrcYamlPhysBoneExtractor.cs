@@ -45,6 +45,10 @@ namespace VRC2BeatSaber.Editor
             @"fileID:\s*(?<id>-?\d+)",
             RegexOptions.Compiled);
 
+        private static readonly Regex CorrespondingSourceRegex = new Regex(
+            @"m_CorrespondingSourceObject:\s*\{fileID:\s*(?<id>-?\d+),\s*guid:\s*(?<guid>[0-9a-fA-F]+)",
+            RegexOptions.Compiled);
+
         private static readonly Regex Vec3Regex = new Regex(
             @"\{x:\s*(?<x>[-+0-9.eE]+),\s*y:\s*(?<y>[-+0-9.eE]+),\s*z:\s*(?<z>[-+0-9.eE]+)\}",
             RegexOptions.Compiled);
@@ -402,42 +406,96 @@ namespace VRC2BeatSaber.Editor
             string fullPath = Path.GetFullPath(assetPath);
             if (!File.Exists(fullPath)) return;
 
-            // Map YAML fileID -> live Transform / GameObject inside avatarRoot.
-            // Use Unity's m_LocalIdentfierInFile (Debug mode) so stripped PrefabInstance transforms
-            // (e.g. Armature bones inside an FBX/prefab) match their exact scene YAML fileID!
-            var transformByFileId = new Dictionary<ulong, Transform>();
-            var gameObjectByFileId = new Dictionary<ulong, GameObject>();
+            // Map scene YAML fileID (signed long!) -> live Transform / GameObject inside avatarRoot,
+            // AND map (assetGUID, signed localFileID) -> live Transform / GameObject so EVERY stripped
+            // PrefabInstance bone (including negative FBX fileIDs!) resolves with 100% accuracy!
+            var transformByFileId = new Dictionary<long, Transform>();
+            var gameObjectByFileId = new Dictionary<long, GameObject>();
+            var transformBySourceKey = new Dictionary<(string guid, long id), Transform>();
+            var gameObjectBySourceKey = new Dictionary<(string guid, long id), GameObject>();
+
+            void RegisterObject(UnityEngine.Object obj, Transform tr, GameObject go)
+            {
+                long localId = GetLocalFileId(obj);
+                if (localId != 0)
+                {
+                    if (tr != null && !transformByFileId.ContainsKey(localId)) transformByFileId[localId] = tr;
+                    if (go != null && !gameObjectByFileId.ContainsKey(localId)) gameObjectByFileId[localId] = go;
+                }
+
+                // Register PrefabInstance corresponding source (immediate + original source for nested prefabs)
+                UnityEngine.Object srcImmediate = PrefabUtility.GetCorrespondingObjectFromSource(obj);
+                if (srcImmediate != null && AssetDatabase.TryGetGUIDAndLocalFileIdentifier(srcImmediate, out string g1, out long id1) && !string.IsNullOrEmpty(g1) && id1 != 0)
+                {
+                    var key = (g1.ToLowerInvariant(), id1);
+                    if (tr != null && !transformBySourceKey.ContainsKey(key)) transformBySourceKey[key] = tr;
+                    if (go != null && !gameObjectBySourceKey.ContainsKey(key)) gameObjectBySourceKey[key] = go;
+                }
+
+                UnityEngine.Object srcOriginal = PrefabUtility.GetCorrespondingObjectFromOriginalSource(obj);
+                if (srcOriginal != null && srcOriginal != srcImmediate &&
+                    AssetDatabase.TryGetGUIDAndLocalFileIdentifier(srcOriginal, out string g2, out long id2) && !string.IsNullOrEmpty(g2) && id2 != 0)
+                {
+                    var key = (g2.ToLowerInvariant(), id2);
+                    if (tr != null && !transformBySourceKey.ContainsKey(key)) transformBySourceKey[key] = tr;
+                    if (go != null && !gameObjectBySourceKey.ContainsKey(key)) gameObjectBySourceKey[key] = go;
+                }
+            }
 
             foreach (var tr in avatarRoot.GetComponentsInChildren<Transform>(true))
             {
-                ulong trLocalId = GetLocalFileId(tr);
-                if (trLocalId != 0) transformByFileId[trLocalId] = tr;
-                ulong trGlobalId = GlobalObjectId.GetGlobalObjectIdSlow(tr).targetObjectId;
-                if (trGlobalId != 0 && !transformByFileId.ContainsKey(trGlobalId))
-                    transformByFileId[trGlobalId] = tr;
-
-                ulong goLocalId = GetLocalFileId(tr.gameObject);
-                if (goLocalId != 0) gameObjectByFileId[goLocalId] = tr.gameObject;
-                ulong goGlobalId = GlobalObjectId.GetGlobalObjectIdSlow(tr.gameObject).targetObjectId;
-                if (goGlobalId != 0 && !gameObjectByFileId.ContainsKey(goGlobalId))
-                    gameObjectByFileId[goGlobalId] = tr.gameObject;
+                RegisterObject(tr, tr, null);
+                RegisterObject(tr.gameObject, null, tr.gameObject);
             }
 
-            if (gameObjectByFileId.Count == 0) return;
+            if (gameObjectByFileId.Count == 0 && gameObjectBySourceKey.Count == 0) return;
 
             string yaml = File.ReadAllText(fullPath);
             var matches = DocHeaderRegex.Matches(yaml);
             if (matches.Count == 0) return;
 
-            var yamlColliderIndexByFileId = new Dictionary<ulong, int>();
-            var pendingPhysBones = new List<(VrcBsPhysBoneData pb, List<ulong> colliderIds)>();
+            // Pass A: Resolve all stripped PrefabInstance Transform (classId=4) & GameObject (classId=1)
+            // YAML scene fileIDs via their m_CorrespondingSourceObject (guid, signed fileID)!
+            for (int i = 0; i < matches.Count; i++)
+            {
+                int classId = int.Parse(matches[i].Groups["classId"].Value, CultureInfo.InvariantCulture);
+                if (classId != 1 && classId != 4) continue;
 
+                if (!long.TryParse(matches[i].Groups["fileId"].Value, NumberStyles.Integer, CultureInfo.InvariantCulture, out long blockFileId))
+                    continue;
+
+                int start = matches[i].Index;
+                int end = (i + 1 < matches.Count) ? matches[i + 1].Index : yaml.Length;
+                string block = yaml.Substring(start, end - start);
+
+                var cm = CorrespondingSourceRegex.Match(block);
+                if (!cm.Success) continue;
+
+                if (!long.TryParse(cm.Groups["id"].Value, NumberStyles.Integer, CultureInfo.InvariantCulture, out long origId) || origId == 0)
+                    continue;
+                string origGuid = cm.Groups["guid"].Value.ToLowerInvariant();
+                var key = (origGuid, origId);
+
+                if (classId == 4 && transformBySourceKey.TryGetValue(key, out Transform foundTr))
+                {
+                    transformByFileId[blockFileId] = foundTr;
+                }
+                else if (classId == 1 && gameObjectBySourceKey.TryGetValue(key, out GameObject foundGo))
+                {
+                    gameObjectByFileId[blockFileId] = foundGo;
+                }
+            }
+
+            var yamlColliderIndexByFileId = new Dictionary<long, int>();
+            var pendingPhysBones = new List<(VrcBsPhysBoneData pb, List<long> colliderIds)>();
+
+            // Pass B: Parse MonoBehaviour (classId=114) blocks for AvatarDescriptor, Colliders, Constraints & PhysBones
             for (int i = 0; i < matches.Count; i++)
             {
                 int classId = int.Parse(matches[i].Groups["classId"].Value, CultureInfo.InvariantCulture);
                 if (classId != 114) continue; // Only MonoBehaviour blocks
 
-                if (!ulong.TryParse(matches[i].Groups["fileId"].Value, out ulong blockFileId))
+                if (!long.TryParse(matches[i].Groups["fileId"].Value, NumberStyles.Integer, CultureInfo.InvariantCulture, out long blockFileId))
                     continue;
 
                 int start = matches[i].Index;
@@ -445,7 +503,7 @@ namespace VRC2BeatSaber.Editor
                 string block = yaml.Substring(start, end - start);
 
                 // Check if this MonoBehaviour belongs to a GameObject inside avatarRoot
-                if (!TryReadYamlFileId(block, "m_GameObject", out ulong ownerGoId))
+                if (!TryReadYamlFileId(block, "m_GameObject", out long ownerGoId))
                     continue;
                 if (!gameObjectByFileId.TryGetValue(ownerGoId, out GameObject ownerGo))
                     continue;
@@ -465,7 +523,7 @@ namespace VRC2BeatSaber.Editor
                 if (block.Contains("shapeType:") && block.Contains("insideBounds:") && block.Contains("radius:"))
                 {
                     Transform colRoot = ownerGo.transform;
-                    if (TryReadYamlFileId(block, "rootTransform", out ulong rtId) && rtId != 0 &&
+                    if (TryReadYamlFileId(block, "rootTransform", out long rtId) && rtId != 0 &&
                         transformByFileId.TryGetValue(rtId, out Transform foundRt))
                     {
                         colRoot = foundRt;
@@ -493,7 +551,7 @@ namespace VRC2BeatSaber.Editor
                 {
                     if (ReadYamlInt(block, "m_Enabled", 1) != 0 && ReadYamlInt(block, "IsActive", 1) != 0)
                     {
-                        if (TryReadBestConstraintSource(block, out ulong srcTrId, out float srcWeight) &&
+                        if (TryReadBestConstraintSource(block, out long srcTrId, out float srcWeight) &&
                             srcWeight > 0.25f &&
                             transformByFileId.TryGetValue(srcTrId, out Transform srcTr))
                         {
@@ -521,7 +579,7 @@ namespace VRC2BeatSaber.Editor
                         continue;
 
                     Transform boneRoot = ownerGo.transform;
-                    if (TryReadYamlFileId(block, "rootTransform", out ulong rtId) && rtId != 0 &&
+                    if (TryReadYamlFileId(block, "rootTransform", out long rtId) && rtId != 0 &&
                         transformByFileId.TryGetValue(rtId, out Transform foundRt))
                     {
                         boneRoot = foundRt;
@@ -567,7 +625,7 @@ namespace VRC2BeatSaber.Editor
                     if (TryReadYamlVec3(block, "limitRotation", out Vector3 lr))
                         pb.limitRotation = Vec3Data.FromVector3(lr);
 
-                    foreach (ulong igId in ReadYamlFileIdList(block, "ignoreTransforms"))
+                    foreach (long igId in ReadYamlFileIdList(block, "ignoreTransforms"))
                     {
                         if (transformByFileId.TryGetValue(igId, out Transform igTr))
                         {
@@ -584,7 +642,7 @@ namespace VRC2BeatSaber.Editor
 
             foreach (var (pb, colIds) in pendingPhysBones)
             {
-                foreach (ulong cid in colIds)
+                foreach (long cid in colIds)
                 {
                     if (yamlColliderIndexByFileId.TryGetValue(cid, out int idx))
                         pb.colliderIndices.Add(idx);
@@ -734,7 +792,7 @@ namespace VRC2BeatSaber.Editor
             }
         }
 
-        private static bool TryReadBestConstraintSource(string block, out ulong bestFileId, out float bestWeight)
+        private static bool TryReadBestConstraintSource(string block, out long bestFileId, out float bestWeight)
         {
             bestFileId = 0;
             bestWeight = 0f;
@@ -744,7 +802,7 @@ namespace VRC2BeatSaber.Editor
             var srcMatches = Regex.Matches(sub, @"SourceTransform:\s*\{fileID:\s*(?<id>-?\d+)[^\n]*\n\s*Weight:\s*(?<w>[-+0-9.eE]+)");
             foreach (Match m in srcMatches)
             {
-                if (ulong.TryParse(m.Groups["id"].Value, out ulong id) && id != 0 &&
+                if (long.TryParse(m.Groups["id"].Value, NumberStyles.Integer, CultureInfo.InvariantCulture, out long id) && id != 0 &&
                     float.TryParse(m.Groups["w"].Value, NumberStyles.Float, CultureInfo.InvariantCulture, out float w))
                 {
                     if (w > bestWeight)
@@ -774,7 +832,7 @@ namespace VRC2BeatSaber.Editor
         private static readonly PropertyInfo InspectorModeProp =
             typeof(SerializedObject).GetProperty("inspectorMode", BindingFlags.NonPublic | BindingFlags.Instance);
 
-        private static ulong GetLocalFileId(UnityEngine.Object obj)
+        private static long GetLocalFileId(UnityEngine.Object obj)
         {
             if (obj == null) return 0;
             try
@@ -785,14 +843,14 @@ namespace VRC2BeatSaber.Editor
                         InspectorModeProp.SetValue(so, InspectorMode.Debug, null);
                     var idProp = so.FindProperty("m_LocalIdentfierInFile");
                     if (idProp != null && idProp.longValue != 0)
-                        return unchecked((ulong)idProp.longValue);
+                        return idProp.longValue;
                 }
             }
             catch
             {
                 // Fallback to GlobalObjectId
             }
-            return GlobalObjectId.GetGlobalObjectIdSlow(obj).targetObjectId;
+            return unchecked((long)GlobalObjectId.GetGlobalObjectIdSlow(obj).targetObjectId);
         }
 
         // --- SerializedProperty Helpers ---
@@ -856,7 +914,7 @@ namespace VRC2BeatSaber.Editor
         }
 
         // --- YAML Parsing Helpers ---
-        private static bool TryReadYamlFileId(string block, string fieldName, out ulong fileId)
+        private static bool TryReadYamlFileId(string block, string fieldName, out long fileId)
         {
             fileId = 0;
             int idx = block.IndexOf("\n  " + fieldName + ":", StringComparison.Ordinal);
@@ -865,12 +923,12 @@ namespace VRC2BeatSaber.Editor
             string line = lineEnd > 0 ? block.Substring(idx, lineEnd - idx) : block.Substring(idx);
             var m = FileIdRefRegex.Match(line);
             if (!m.Success) return false;
-            return ulong.TryParse(m.Groups["id"].Value, out fileId);
+            return long.TryParse(m.Groups["id"].Value, NumberStyles.Integer, CultureInfo.InvariantCulture, out fileId);
         }
 
-        private static List<ulong> ReadYamlFileIdList(string block, string fieldName)
+        private static List<long> ReadYamlFileIdList(string block, string fieldName)
         {
-            var list = new List<ulong>();
+            var list = new List<long>();
             int idx = block.IndexOf("\n  " + fieldName + ":", StringComparison.Ordinal);
             if (idx < 0) return list;
 
@@ -887,7 +945,7 @@ namespace VRC2BeatSaber.Editor
                 if (!line.StartsWith("  -", StringComparison.Ordinal) && !line.StartsWith("    ", StringComparison.Ordinal))
                     break;
                 var m = FileIdRefRegex.Match(line);
-                if (m.Success && ulong.TryParse(m.Groups["id"].Value, out ulong id) && id != 0)
+                if (m.Success && long.TryParse(m.Groups["id"].Value, NumberStyles.Integer, CultureInfo.InvariantCulture, out long id) && id != 0)
                     list.Add(id);
                 if (nextNl < 0) break;
                 pos = nextNl + 1;

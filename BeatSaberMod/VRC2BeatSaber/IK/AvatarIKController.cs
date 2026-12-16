@@ -1324,8 +1324,14 @@ namespace VRC2BeatSaber.IK
                 weight = Mathf.Sin(_blinkPhase * Mathf.PI) * 100f;
             }
 
+            if (_blinkRenderer.sharedMesh == null) return;
+            int bsCount = _blinkRenderer.sharedMesh.blendShapeCount;
             for (int i = 0; i < _blinkIndices.Count; i++)
-                _blinkRenderer.SetBlendShapeWeight(_blinkIndices[i], weight);
+            {
+                int idx = _blinkIndices[i];
+                if (idx >= 0 && idx < bsCount)
+                    _blinkRenderer.SetBlendShapeWeight(idx, weight);
+            }
         }
 
         private void UpdateProceduralWalk(

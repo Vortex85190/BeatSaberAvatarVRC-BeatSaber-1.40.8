@@ -294,15 +294,16 @@ namespace VRC2BeatSaber.Audio
 
         private void ApplyWeights()
         {
-            if (_faceRenderer != null)
+            if (_faceRenderer != null && _faceRenderer.sharedMesh != null)
             {
-                if (_idxAa >= 0) _faceRenderer.SetBlendShapeWeight(_idxAa, _curAa * 100f);
-                if (_idxOh >= 0) _faceRenderer.SetBlendShapeWeight(_idxOh, _curOh * 100f);
-                if (_idxOu >= 0) _faceRenderer.SetBlendShapeWeight(_idxOu, _curOu * 100f);
-                if (_idxIh >= 0) _faceRenderer.SetBlendShapeWeight(_idxIh, _curIh * 100f);
-                if (_idxEe >= 0) _faceRenderer.SetBlendShapeWeight(_idxEe, _curEe * 100f);
-                if (_idxCh >= 0) _faceRenderer.SetBlendShapeWeight(_idxCh, _curCh * 100f);
-                if (_idxSs >= 0) _faceRenderer.SetBlendShapeWeight(_idxSs, _curCh * 45f);
+                int bsCount = _faceRenderer.sharedMesh.blendShapeCount;
+                if (_idxAa >= 0 && _idxAa < bsCount) _faceRenderer.SetBlendShapeWeight(_idxAa, _curAa * 100f);
+                if (_idxOh >= 0 && _idxOh < bsCount) _faceRenderer.SetBlendShapeWeight(_idxOh, _curOh * 100f);
+                if (_idxOu >= 0 && _idxOu < bsCount) _faceRenderer.SetBlendShapeWeight(_idxOu, _curOu * 100f);
+                if (_idxIh >= 0 && _idxIh < bsCount) _faceRenderer.SetBlendShapeWeight(_idxIh, _curIh * 100f);
+                if (_idxEe >= 0 && _idxEe < bsCount) _faceRenderer.SetBlendShapeWeight(_idxEe, _curEe * 100f);
+                if (_idxCh >= 0 && _idxCh < bsCount) _faceRenderer.SetBlendShapeWeight(_idxCh, _curCh * 100f);
+                if (_idxSs >= 0 && _idxSs < bsCount) _faceRenderer.SetBlendShapeWeight(_idxSs, _curCh * 45f);
             }
 
             // Fallback jaw rotation if no viseme blendshapes exist
