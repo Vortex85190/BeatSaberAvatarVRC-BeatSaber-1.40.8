@@ -387,30 +387,49 @@ namespace VRC2BeatSaber.Editor
 
         private static void ExtractMissingScriptsFromYaml(GameObject avatarRoot, VrcExtractionResult result)
         {
-            // Determine source YAML file (either scene file or prefab asset)
-            string assetPath = null;
+            // Collect root scene/prefab YAML plus any nested clothing/accessory .prefab assets (e.g. Furality_Ultra.prefab)
+            var yamlAssetPaths = new List<string>();
+            var seenYamlPaths = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+            void AddYamlAsset(string p)
+            {
+                if (string.IsNullOrEmpty(p)) return;
+                if (!p.EndsWith(".unity", StringComparison.OrdinalIgnoreCase) && !p.EndsWith(".prefab", StringComparison.OrdinalIgnoreCase))
+                    return;
+                string full = Path.GetFullPath(p);
+                if (File.Exists(full) && seenYamlPaths.Add(full))
+                    yamlAssetPaths.Add(p);
+            }
+
             if (PrefabUtility.IsPartOfPrefabAsset(avatarRoot))
             {
-                assetPath = AssetDatabase.GetAssetPath(avatarRoot);
+                AddYamlAsset(AssetDatabase.GetAssetPath(avatarRoot));
             }
             else if (avatarRoot.scene.IsValid() && !string.IsNullOrEmpty(avatarRoot.scene.path))
             {
-                assetPath = avatarRoot.scene.path;
+                AddYamlAsset(avatarRoot.scene.path);
             }
             else if (PrefabUtility.IsPartOfAnyPrefab(avatarRoot))
             {
-                assetPath = PrefabUtility.GetPrefabAssetPathOfNearestInstanceRoot(avatarRoot);
+                AddYamlAsset(PrefabUtility.GetPrefabAssetPathOfNearestInstanceRoot(avatarRoot));
             }
 
-            if (string.IsNullOrEmpty(assetPath)) return;
-            string fullPath = Path.GetFullPath(assetPath);
-            if (!File.Exists(fullPath)) return;
+            // Also scan nested .prefab instances (clothing outfits with Belt/Jacket/Bag/Flag PhysBones!)
+            foreach (var tr in avatarRoot.GetComponentsInChildren<Transform>(true))
+            {
+                if (PrefabUtility.IsAnyPrefabInstanceRoot(tr.gameObject))
+                {
+                    AddYamlAsset(PrefabUtility.GetPrefabAssetPathOfNearestInstanceRoot(tr.gameObject));
+                }
+            }
+
+            if (yamlAssetPaths.Count == 0) return;
 
             // Map scene YAML fileID (signed long!) -> live Transform / GameObject inside avatarRoot,
             // AND map (assetGUID, signed localFileID) -> live Transform / GameObject so EVERY stripped
             // PrefabInstance bone (including negative FBX fileIDs!) resolves with 100% accuracy!
-            var transformByFileId = new Dictionary<long, Transform>();
-            var gameObjectByFileId = new Dictionary<long, GameObject>();
+            var baseTransformByFileId = new Dictionary<long, Transform>();
+            var baseGameObjectByFileId = new Dictionary<long, GameObject>();
             var transformBySourceKey = new Dictionary<(string guid, long id), Transform>();
             var gameObjectBySourceKey = new Dictionary<(string guid, long id), GameObject>();
 
@@ -419,8 +438,8 @@ namespace VRC2BeatSaber.Editor
                 long localId = GetLocalFileId(obj);
                 if (localId != 0)
                 {
-                    if (tr != null && !transformByFileId.ContainsKey(localId)) transformByFileId[localId] = tr;
-                    if (go != null && !gameObjectByFileId.ContainsKey(localId)) gameObjectByFileId[localId] = go;
+                    if (tr != null && !baseTransformByFileId.ContainsKey(localId)) baseTransformByFileId[localId] = tr;
+                    if (go != null && !baseGameObjectByFileId.ContainsKey(localId)) baseGameObjectByFileId[localId] = go;
                 }
 
                 // Register PrefabInstance corresponding source (immediate + original source for nested prefabs)
@@ -448,11 +467,61 @@ namespace VRC2BeatSaber.Editor
                 RegisterObject(tr.gameObject, null, tr.gameObject);
             }
 
-            if (gameObjectByFileId.Count == 0 && gameObjectBySourceKey.Count == 0) return;
+            if (baseGameObjectByFileId.Count == 0 && gameObjectBySourceKey.Count == 0) return;
+
+            foreach (string yamlAssetPath in yamlAssetPaths)
+            {
+                ParseSingleYamlFile(
+                    avatarRoot,
+                    yamlAssetPath,
+                    baseTransformByFileId,
+                    baseGameObjectByFileId,
+                    transformBySourceKey,
+                    gameObjectBySourceKey,
+                    result);
+            }
+        }
+
+        private static void ParseSingleYamlFile(
+            GameObject avatarRoot,
+            string assetPath,
+            Dictionary<long, Transform> baseTransformByFileId,
+            Dictionary<long, GameObject> baseGameObjectByFileId,
+            Dictionary<(string guid, long id), Transform> transformBySourceKey,
+            Dictionary<(string guid, long id), GameObject> gameObjectBySourceKey,
+            VrcExtractionResult result)
+        {
+            string fullPath = Path.GetFullPath(assetPath);
+            if (!File.Exists(fullPath)) return;
 
             string yaml = File.ReadAllText(fullPath);
             var matches = DocHeaderRegex.Matches(yaml);
             if (matches.Count == 0) return;
+
+            string thisAssetGuid = (AssetDatabase.AssetPathToGUID(assetPath) ?? "").ToLowerInvariant();
+            bool isPrefabFile = assetPath.EndsWith(".prefab", StringComparison.OrdinalIgnoreCase);
+
+            var transformByFileId = isPrefabFile
+                ? new Dictionary<long, Transform>()
+                : new Dictionary<long, Transform>(baseTransformByFileId);
+            var gameObjectByFileId = isPrefabFile
+                ? new Dictionary<long, GameObject>()
+                : new Dictionary<long, GameObject>(baseGameObjectByFileId);
+
+            // For nested .prefab files, populate file-local IDs directly from (thisAssetGuid, id)
+            if (isPrefabFile && !string.IsNullOrEmpty(thisAssetGuid))
+            {
+                foreach (var kv in transformBySourceKey)
+                {
+                    if (kv.Key.guid == thisAssetGuid && !transformByFileId.ContainsKey(kv.Key.id))
+                        transformByFileId[kv.Key.id] = kv.Value;
+                }
+                foreach (var kv in gameObjectBySourceKey)
+                {
+                    if (kv.Key.guid == thisAssetGuid && !gameObjectByFileId.ContainsKey(kv.Key.id))
+                        gameObjectByFileId[kv.Key.id] = kv.Value;
+                }
+            }
 
             // Pass A: Resolve all stripped PrefabInstance Transform (classId=4) & GameObject (classId=1)
             // YAML scene fileIDs via their m_CorrespondingSourceObject (guid, signed fileID)!
@@ -673,7 +742,7 @@ namespace VRC2BeatSaber.Editor
                 (new[] { "fluff", "fur", "tuft", "mane", "cheek", "whisker" }, 0.22f, 0.70f, 0.20f, 0.03f, 0.55f, 30f),
                 (new[] { "hair", "bang", "ponytail", "braid" }, 0.18f, 0.65f, 0.15f, 0.10f, 0.40f, 45f),
                 (new[] { "wing", "aile" },           0.15f, 0.60f, 0.30f, 0.04f, 0.50f, 40f),
-                (new[] { "skirt", "ribbon", "hood", "strap", "bell", "scarf" }, 0.18f, 0.60f, 0.18f, 0.15f, 0.35f, 50f),
+                (new[] { "skirt", "ribbon", "hood", "strap", "bell", "scarf", "sidebelt", "beltjig", "forntbelt", "flagjig" }, 0.20f, 0.60f, 0.20f, 0.14f, 0.35f, 48f),
             };
 
             var humanoidBones = new HashSet<Transform>();

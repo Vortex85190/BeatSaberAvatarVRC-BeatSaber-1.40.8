@@ -253,6 +253,25 @@ namespace VRC2BeatSaber.Physics
                         endpointPosition = new Vec3Data(0f, 0.05f, 0f)
                     }));
                 }
+                else if (IsClothingBeltOrStrapName(lower) && !IsClothingBeltOrStrapName(parentLower))
+                {
+                    // Pants harness / belt straps / jacket straps / flag chains (SideBelt, ForntBeltJig, JacketBeltJig, FlagJig)
+                    candidates.Add((tr, false, new VrcBsPhysBoneData
+                    {
+                        name = tr.name,
+                        source = "AutoBelt",
+                        pull = 0.22f,
+                        spring = 0.60f,
+                        stiffness = 0.22f,
+                        gravity = 0.14f,
+                        gravityFalloff = 0.35f,
+                        immobile = 0.35f,
+                        limitType = 1,
+                        maxAngleX = 48f,
+                        radius = 0.025f,
+                        endpointPosition = new Vec3Data(0f, 0.055f, 0f)
+                    }));
+                }
             }
 
             foreach (var (root, isTail, cfg) in candidates)
@@ -291,6 +310,20 @@ namespace VRC2BeatSaber.Physics
             if (string.IsNullOrEmpty(name)) return false;
             string l = name.ToLowerInvariant();
             return l.Contains("tail") || l.Contains("queue");
+        }
+
+        private static bool IsClothingBeltOrStrapName(string lower)
+        {
+            if (string.IsNullOrEmpty(lower)) return false;
+            if (lower == "belt" || lower == "front_belt" || lower.Contains("physic")) return false;
+            return lower.Contains("sidebelt")
+                || lower.Contains("beltjig")
+                || lower.Contains("forntbelt")
+                || lower.Contains("frontbelt")
+                || lower.Contains("flagjig")
+                || lower.Contains("strap")
+                || lower.Contains("ribbon")
+                || lower.Contains("harness");
         }
 
         private void BuildChainRecursive(
