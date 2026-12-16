@@ -1,0 +1,19 @@
+{
+  "name": "com.vrc2beatsaber.exporter",
+  "version": "1.0.0",
+  "displayName": "VRC to Beat Saber Avatar Optimizer",
+  "description": "Optimise et convertit les avatars VRChat (furry, PhysBones corps entier, shaders Poiyomi/lilToon/VRC) vers un shader Toon/Lit léger et un bundle .vrcbs prêt pour Beat Saber 1.40.8.",
+  "unity": "2022.3",
+  "keywords": [
+    "vrchat",
+    "beatsaber",
+    "avatar",
+    "physbones",
+    "toon",
+    "furry",
+    "optimizer"
+  ],
+  "author": {
+    "name": "VRC2BeatSaber"
+  }
+}

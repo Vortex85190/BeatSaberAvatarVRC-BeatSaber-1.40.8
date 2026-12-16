@@ -1,0 +1,25 @@
+<bg xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+    xsi:schemaLocation="https://monkeymanboy.github.io/BSML-Docs/ https://raw.githubusercontent.com/monkeymanboy/BSML-Docs/gh-pages/BSMLSchema.xsd">
+  <scrollable-settings-container>
+    <horizontal pad-bottom="2">
+      <text text="VRC2BeatSaber — Accès Rapide" font-size="4.4" align="Center" color="#C4B5FD" />
+    </horizontal>
+
+    <toggle-setting text="Activer VRC2BeatSaber" value="Enabled" apply-on-change="true" />
+    <dropdown-list-setting id="quick-avatar-dropdown" text="Avatar (.vrcbs)" value="SelectedAvatar" choices="AvatarChoices" apply-on-change="true" />
+
+    <horizontal spacing="2" pad-top="1" pad-bottom="2">
+      <action-button text="Calibrer Taille" on-click="CalibrateHeight" />
+      <action-button text="Calibrer Bras (T)" on-click="CalibrateArmSpan" />
+      <button text="Recharger" on-click="ReloadAvatars" />
+    </horizontal>
+
+    <text text="~StatusText" font-size="3.1" align="Center" color="#9CA3AF" />
+
+    <toggle-setting text="Bouche micro (LipSync)" value="EnableLipSync" apply-on-change="true" />
+    <toggle-setting text="PhysBones corps entier" value="EnablePhysBones" apply-on-change="true" />
+    <toggle-setting text="Auto-désactiver CustomAvatars" value="AutoToggleCustomAvatars" apply-on-change="true" />
+    <toggle-setting text="Masquer tête/museau en 1ère pers." value="HideHeadInFirstPerson" apply-on-change="true" />
+    <toggle-setting text="Aperçu Miroir (Menu)" value="ShowMenuMirrorPreview" apply-on-change="true" />
+  </scrollable-settings-container>
+</bg>

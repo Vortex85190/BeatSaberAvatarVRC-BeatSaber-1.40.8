@@ -1,0 +1,511 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using BeatSaberMarkupLanguage.Attributes;
+using BeatSaberMarkupLanguage.Components.Settings;
+using BeatSaberMarkupLanguage.ViewControllers;
+using UnityEngine;
+using VRC2BeatSaber.Avatar;
+using VRC2BeatSaber.Configuration;
+using Zenject;
+
+namespace VRC2BeatSaber.UI
+{
+    [ViewDefinition("VRC2BeatSaber.UI.VrcAvatarMainView.bsml")]
+    public class VrcAvatarMainViewController : BSMLAutomaticViewController
+    {
+        private const string NoneChoice = "(Aucun)";
+        private const string DefaultMicChoice = "(Micro par défaut)";
+
+        private AvatarManager _manager;
+        private string _calibrationFeedback = "Debout pour la taille, ou bras écartés en T pour l'envergure.";
+        private float _uiRefreshTimer;
+
+        [UIComponent("avatar-dropdown")]
+        private DropDownListSetting _avatarDropdown;
+
+        [UIComponent("mic-dropdown")]
+        private DropDownListSetting _micDropdown;
+
+        [UIValue("AvatarChoices")]
+        public List<object> AvatarChoices { get; private set; } = new List<object> { NoneChoice };
+
+        [UIValue("CalibrationModes")]
+        public List<object> CalibrationModes { get; } = new List<object> { "Height", "ArmSpan", "Manual" };
+
+        [UIValue("MicrophoneChoices")]
+        public List<object> MicrophoneChoices { get; private set; } = new List<object> { DefaultMicChoice };
+
+        public void Setup(AvatarManager manager)
+        {
+            _manager = manager;
+        }
+
+        protected override void DidActivate(bool firstActivation, bool addedToHierarchy, bool screenSystemEnabling)
+        {
+            base.DidActivate(firstActivation, addedToHierarchy, screenSystemEnabling);
+            if (_manager != null)
+            {
+                _manager.OnAvatarChanged += HandleAvatarChanged;
+                _manager.SetModMenuOpen(true);
+            }
+            RebuildAvatarChoices();
+            RebuildMicrophones();
+            RefreshAllBindings();
+        }
+
+        protected override void DidDeactivate(bool removedFromHierarchy, bool screenSystemDisabling)
+        {
+            if (_manager != null)
+            {
+                _manager.OnAvatarChanged -= HandleAvatarChanged;
+                _manager.SetModMenuOpen(false);
+            }
+            base.DidDeactivate(removedFromHierarchy, screenSystemDisabling);
+        }
+
+        private void Update()
+        {
+            _uiRefreshTimer += Time.unscaledDeltaTime;
+            if (_uiRefreshTimer >= 0.1f)
+            {
+                _uiRefreshTimer = 0f;
+                NotifyPropertyChanged(nameof(CalibrationLiveText));
+                NotifyPropertyChanged(nameof(CalibrationFeedback));
+                NotifyPropertyChanged(nameof(LipSyncStatus));
+            }
+        }
+
+        private void HandleAvatarChanged()
+        {
+            RebuildAvatarChoices();
+            RefreshAllBindings();
+        }
+
+        private void RebuildAvatarChoices()
+        {
+            var list = new List<object> { NoneChoice };
+            if (_manager != null)
+            {
+                _manager.RefreshAvatarList();
+                foreach (var a in _manager.AvailableAvatars)
+                    list.Add(a.DisplayName);
+            }
+            AvatarChoices = list;
+            NotifyPropertyChanged(nameof(AvatarChoices));
+            if (_avatarDropdown != null)
+            {
+                _avatarDropdown.Values = AvatarChoices;
+                _avatarDropdown.UpdateChoices();
+                _avatarDropdown.Value = SelectedAvatar;
+            }
+        }
+
+        private void RebuildMicrophones()
+        {
+            var list = new List<object> { DefaultMicChoice };
+            try
+            {
+                foreach (var dev in Microphone.devices)
+                {
+                    if (!string.IsNullOrWhiteSpace(dev))
+                        list.Add(dev);
+                }
+            }
+            catch { /* ignore */ }
+            MicrophoneChoices = list;
+            NotifyPropertyChanged(nameof(MicrophoneChoices));
+            if (_micDropdown != null)
+            {
+                _micDropdown.Values = MicrophoneChoices;
+                _micDropdown.UpdateChoices();
+                _micDropdown.Value = SelectedMicrophone;
+            }
+        }
+
+        private void RefreshAllBindings()
+        {
+            NotifyPropertyChanged(nameof(Enabled));
+            NotifyPropertyChanged(nameof(SelectedAvatar));
+            NotifyPropertyChanged(nameof(HeaderStatus));
+            NotifyPropertyChanged(nameof(AvatarDetailsLine1));
+            NotifyPropertyChanged(nameof(AvatarDetailsLine2));
+            NotifyPropertyChanged(nameof(CalibrationMode));
+            NotifyPropertyChanged(nameof(ManualScale));
+            NotifyPropertyChanged(nameof(ArmScaleMultiplier));
+            NotifyPropertyChanged(nameof(FloorOffset));
+            NotifyPropertyChanged(nameof(HeadZOffset));
+            NotifyPropertyChanged(nameof(HandForwardOffset));
+            NotifyPropertyChanged(nameof(HandUpOffset));
+            NotifyPropertyChanged(nameof(HandSideOffset));
+            NotifyPropertyChanged(nameof(HandRollOffset));
+            NotifyPropertyChanged(nameof(HandPitchOffset));
+            NotifyPropertyChanged(nameof(CalibrationLiveText));
+            NotifyPropertyChanged(nameof(CalibrationFeedback));
+            NotifyPropertyChanged(nameof(ShowMenuMirrorPreview));
+            NotifyPropertyChanged(nameof(LipSyncStatus));
+        }
+
+        // --- Actions ---
+        [UIAction("ReloadAvatars")]
+        public void ReloadAvatars()
+        {
+            _manager?.ReloadCurrentAvatar();
+            RebuildAvatarChoices();
+            RefreshAllBindings();
+        }
+
+        [UIAction("ToggleMirror")]
+        public void ToggleMirror()
+        {
+            PluginConfig.Instance.ShowMenuMirrorPreview = !PluginConfig.Instance.ShowMenuMirrorPreview;
+            PluginConfig.Instance.Changed();
+            _manager?.SyncMirrorPreference();
+            NotifyPropertyChanged(nameof(ShowMenuMirrorPreview));
+        }
+
+        [UIAction("CalibrateHeight")]
+        public void CalibrateHeight()
+        {
+            var ik = _manager?.CurrentAvatar?.IKController;
+            if (ik != null)
+                ik.StartTimedHeightCalibration(3f);
+            else
+                _calibrationFeedback = "Aucun avatar chargé.";
+            RefreshAllBindings();
+        }
+
+        [UIAction("CalibrateArmSpan")]
+        public void CalibrateArmSpan()
+        {
+            var ik = _manager?.CurrentAvatar?.IKController;
+            if (ik != null)
+                ik.StartTimedArmSpanCalibration(4f);
+            else
+                _calibrationFeedback = "Aucun avatar chargé.";
+            RefreshAllBindings();
+        }
+
+        [UIAction("ResetCalibration")]
+        public void ResetCalibration()
+        {
+            var ik = _manager?.CurrentAvatar?.IKController;
+            ik?.ResetCalibration();
+            _calibrationFeedback = "Calibration réinitialisée.";
+            RefreshAllBindings();
+        }
+
+        [UIAction("RefreshMics")]
+        public void RefreshMics()
+        {
+            RebuildMicrophones();
+            _manager?.RefreshMicrophone();
+            NotifyPropertyChanged(nameof(SelectedMicrophone));
+            NotifyPropertyChanged(nameof(LipSyncStatus));
+        }
+
+        // --- Live Readouts ---
+        [UIValue("HeaderStatus")]
+        public string HeaderStatus
+        {
+            get
+            {
+                var cur = _manager?.CurrentAvatar;
+                if (!PluginConfig.Instance.Enabled) return "Désactivé";
+                return cur != null ? $"Actif : {cur.Manifest.avatarName}" : "Aucun avatar";
+            }
+        }
+
+        [UIValue("AvatarDetailsLine1")]
+        public string AvatarDetailsLine1
+        {
+            get
+            {
+                var cur = _manager?.CurrentAvatar;
+                if (cur == null) return "Place tes fichiers .vrcbs dans Beat Saber\\VrcAvatars\\";
+                return $"Avatar : {cur.Manifest.avatarName}  |  PhysBones : {cur.PhysBones?.ActiveChainCount ?? 0} chaînes ({cur.PhysBones?.ActiveBoneCount ?? 0} bones)";
+            }
+        }
+
+        [UIValue("AvatarDetailsLine2")]
+        public string AvatarDetailsLine2
+        {
+            get
+            {
+                var cur = _manager?.CurrentAvatar;
+                if (cur == null) return "";
+                string lip = cur.LipSync != null && cur.LipSync.HasVisemes ? "Visèmes OK" : "Mâchoire";
+                string rig = cur.Manifest.isDigitigrade ? "Digitigrade" : "Standard";
+                return $"Rig : {rig}  |  LipSync : {lip}  |  Yeux : {cur.Manifest.eyeHeight:F2}m  |  Envergure : {cur.Manifest.armSpan:F2}m";
+            }
+        }
+
+        [UIValue("CalibrationLiveText")]
+        public string CalibrationLiveText
+        {
+            get
+            {
+                var ik = _manager?.CurrentAvatar?.IKController;
+                if (ik == null) return "Charge un avatar pour voir les mesures VR en direct.";
+                string handsState = ik.IsFpfcOrIdleHands ? "FPFC / Mains repos" : $"Mains : {ik.LiveHandDistance:F2}m";
+                return $"Casque : {ik.LiveHeadHeight:F2}m  |  {handsState}  |  Échelle : {ik.AppliedScale:F2}x";
+            }
+        }
+
+        [UIValue("CalibrationFeedback")]
+        public string CalibrationFeedback
+        {
+            get
+            {
+                var ik = _manager?.CurrentAvatar?.IKController;
+                return ik != null ? ik.CalibrationStatusMessage : _calibrationFeedback;
+            }
+        }
+
+        [UIValue("LipSyncStatus")]
+        public string LipSyncStatus
+        {
+            get
+            {
+                var ls = _manager?.CurrentAvatar?.LipSync;
+                if (ls == null) return "Aucun avatar chargé";
+                if (!PluginConfig.Instance.EnableLipSync) return "LipSync désactivé";
+                int bars = Mathf.RoundToInt(Mathf.Clamp01(ls.CurrentVoiceLevel) * 10f);
+                return $"Micro : {ls.ActiveMicrophoneName}  [{new string('|', bars)}{new string('.', 10 - bars)}]";
+            }
+        }
+
+        // --- Bindable Settings ---
+        [UIValue("Enabled")]
+        public bool Enabled
+        {
+            get => PluginConfig.Instance.Enabled;
+            set { _manager?.SetEnabled(value); NotifyPropertyChanged(nameof(HeaderStatus)); }
+        }
+
+        [UIValue("AutoToggleCustomAvatars")]
+        public bool AutoToggleCustomAvatars
+        {
+            get => PluginConfig.Instance.AutoToggleCustomAvatars;
+            set { PluginConfig.Instance.AutoToggleCustomAvatars = value; PluginConfig.Instance.Changed(); }
+        }
+
+        [UIValue("SelectedAvatar")]
+        public string SelectedAvatar
+        {
+            get => _manager?.CurrentAvatar?.Entry?.DisplayName ?? NoneChoice;
+            set
+            {
+                if (_manager == null) return;
+                if (string.IsNullOrEmpty(value) || value == NoneChoice)
+                {
+                    _manager.SelectAvatar(null);
+                    return;
+                }
+                var match = _manager.AvailableAvatars.FirstOrDefault(
+                    a => a.DisplayName.Equals(value, StringComparison.OrdinalIgnoreCase));
+                _manager.SelectAvatar(match);
+            }
+        }
+
+        [UIValue("CalibrationMode")]
+        public string CalibrationMode
+        {
+            get => PluginConfig.Instance.CalibrationMode ?? "Height";
+            set { PluginConfig.Instance.CalibrationMode = value; PluginConfig.Instance.Changed(); }
+        }
+
+        [UIValue("ManualScale")]
+        public float ManualScale
+        {
+            get => PluginConfig.Instance.ManualScale;
+            set { PluginConfig.Instance.ManualScale = value; PluginConfig.Instance.Changed(); }
+        }
+
+        [UIValue("ArmScaleMultiplier")]
+        public float ArmScaleMultiplier
+        {
+            get => PluginConfig.Instance.ArmScaleMultiplier;
+            set { PluginConfig.Instance.ArmScaleMultiplier = value; PluginConfig.Instance.Changed(); }
+        }
+
+        [UIValue("FloorOffset")]
+        public float FloorOffset
+        {
+            get => PluginConfig.Instance.FloorOffset;
+            set { PluginConfig.Instance.FloorOffset = value; PluginConfig.Instance.Changed(); }
+        }
+
+        [UIValue("HeadZOffset")]
+        public float HeadZOffset
+        {
+            get => PluginConfig.Instance.HeadZOffset;
+            set { PluginConfig.Instance.HeadZOffset = value; PluginConfig.Instance.Changed(); }
+        }
+
+        [UIValue("HandForwardOffset")]
+        public float HandForwardOffset
+        {
+            get => PluginConfig.Instance.HandForwardOffset;
+            set { PluginConfig.Instance.HandForwardOffset = value; PluginConfig.Instance.Changed(); }
+        }
+
+        [UIValue("HandUpOffset")]
+        public float HandUpOffset
+        {
+            get => PluginConfig.Instance.HandUpOffset;
+            set { PluginConfig.Instance.HandUpOffset = value; PluginConfig.Instance.Changed(); }
+        }
+
+        [UIValue("HandSideOffset")]
+        public float HandSideOffset
+        {
+            get => PluginConfig.Instance.HandSideOffset;
+            set { PluginConfig.Instance.HandSideOffset = value; PluginConfig.Instance.Changed(); }
+        }
+
+        [UIValue("HandRollOffset")]
+        public float HandRollOffset
+        {
+            get => PluginConfig.Instance.HandRollOffset;
+            set { PluginConfig.Instance.HandRollOffset = value; PluginConfig.Instance.Changed(); }
+        }
+
+        [UIValue("HandPitchOffset")]
+        public float HandPitchOffset
+        {
+            get => PluginConfig.Instance.HandPitchOffset;
+            set { PluginConfig.Instance.HandPitchOffset = value; PluginConfig.Instance.Changed(); }
+        }
+
+        [UIValue("EnableLipSync")]
+        public bool EnableLipSync
+        {
+            get => PluginConfig.Instance.EnableLipSync;
+            set
+            {
+                PluginConfig.Instance.EnableLipSync = value;
+                PluginConfig.Instance.Changed();
+                _manager?.RefreshMicrophone();
+            }
+        }
+
+        [UIValue("SelectedMicrophone")]
+        public string SelectedMicrophone
+        {
+            get => string.IsNullOrEmpty(PluginConfig.Instance.MicrophoneDevice) ? DefaultMicChoice : PluginConfig.Instance.MicrophoneDevice;
+            set
+            {
+                PluginConfig.Instance.MicrophoneDevice = (value == DefaultMicChoice) ? "" : value;
+                PluginConfig.Instance.Changed();
+                _manager?.RefreshMicrophone();
+            }
+        }
+
+        [UIValue("LipSyncSensitivity")]
+        public float LipSyncSensitivity
+        {
+            get => PluginConfig.Instance.LipSyncSensitivity;
+            set { PluginConfig.Instance.LipSyncSensitivity = value; PluginConfig.Instance.Changed(); }
+        }
+
+        [UIValue("LipSyncThreshold")]
+        public float LipSyncThreshold
+        {
+            get => PluginConfig.Instance.LipSyncThreshold;
+            set { PluginConfig.Instance.LipSyncThreshold = value; PluginConfig.Instance.Changed(); }
+        }
+
+        [UIValue("EnableEyeBlink")]
+        public bool EnableEyeBlink
+        {
+            get => PluginConfig.Instance.EnableEyeBlink;
+            set { PluginConfig.Instance.EnableEyeBlink = value; PluginConfig.Instance.Changed(); }
+        }
+
+        [UIValue("EnablePhysBones")]
+        public bool EnablePhysBones
+        {
+            get => PluginConfig.Instance.EnablePhysBones;
+            set { PluginConfig.Instance.EnablePhysBones = value; PluginConfig.Instance.Changed(); }
+        }
+
+        [UIValue("PhysBoneIntensity")]
+        public float PhysBoneIntensity
+        {
+            get => PluginConfig.Instance.PhysBoneIntensity;
+            set { PluginConfig.Instance.PhysBoneIntensity = value; PluginConfig.Instance.Changed(); }
+        }
+
+        [UIValue("PhysBoneGravityScale")]
+        public float PhysBoneGravityScale
+        {
+            get => PluginConfig.Instance.PhysBoneGravityScale;
+            set { PluginConfig.Instance.PhysBoneGravityScale = value; PluginConfig.Instance.Changed(); }
+        }
+
+        [UIValue("EnableColliders")]
+        public bool EnableColliders
+        {
+            get => PluginConfig.Instance.EnableColliders;
+            set { PluginConfig.Instance.EnableColliders = value; PluginConfig.Instance.Changed(); }
+        }
+
+        [UIValue("VisibleInFirstPerson")]
+        public bool VisibleInFirstPerson
+        {
+            get => PluginConfig.Instance.VisibleInFirstPerson;
+            set { PluginConfig.Instance.VisibleInFirstPerson = value; PluginConfig.Instance.Changed(); }
+        }
+
+        [UIValue("HideHeadInFirstPerson")]
+        public bool HideHeadInFirstPerson
+        {
+            get => PluginConfig.Instance.HideHeadInFirstPerson;
+            set { PluginConfig.Instance.HideHeadInFirstPerson = value; PluginConfig.Instance.Changed(); }
+        }
+
+        [UIValue("ShowInMenu")]
+        public bool ShowInMenu
+        {
+            get => PluginConfig.Instance.ShowInMenu;
+            set { PluginConfig.Instance.ShowInMenu = value; PluginConfig.Instance.Changed(); }
+        }
+
+        [UIValue("ShowMenuMirrorPreview")]
+        public bool ShowMenuMirrorPreview
+        {
+            get => PluginConfig.Instance.ShowMenuMirrorPreview;
+            set
+            {
+                PluginConfig.Instance.ShowMenuMirrorPreview = value;
+                PluginConfig.Instance.Changed();
+                _manager?.SyncMirrorPreference();
+            }
+        }
+
+        [UIValue("AvatarBrightness")]
+        public float AvatarBrightness
+        {
+            get => PluginConfig.Instance.AvatarBrightness;
+            set
+            {
+                PluginConfig.Instance.AvatarBrightness = value;
+                PluginConfig.Instance.Changed();
+                _manager?.NotifyVisualConfigChanged();
+            }
+        }
+
+        [UIValue("AvatarBloom")]
+        public float AvatarBloom
+        {
+            get => PluginConfig.Instance.AvatarBloom;
+            set
+            {
+                PluginConfig.Instance.AvatarBloom = value;
+                PluginConfig.Instance.Changed();
+                _manager?.NotifyVisualConfigChanged();
+            }
+        }
+    }
+}

@@ -1,0 +1,19 @@
+{
+  "$schema": "https://raw.githubusercontent.com/bsmg/BSIPA-MetadataFileSchema/master/Schema.json",
+  "id": "VRC2BeatSaber",
+  "name": "VRC2BeatSaber",
+  "author": "VRC2BeatSaber",
+  "version": "1.1.0",
+  "description": "Chargeur d'avatars VRChat optimisés (.vrcbs) avec PhysBones corps entier, IK 3 points furry/digitigrade, shader Toon optimisé et support Camera2 pour Beat Saber 1.40.8.",
+  "gameVersion": "1.40.8",
+  "dependsOn": {
+    "BSIPA": "^4.3.0",
+    "SiraUtil": "^3.1.0",
+    "BeatSaberMarkupLanguage": "^1.11.0"
+  },
+  "loadAfter": [
+    "Camera2",
+    "AssetBundleLoadingTools",
+    "CustomAvatar"
+  ]
+}

@@ -1,0 +1,409 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Reflection;
+using IPA.Utilities;
+using Newtonsoft.Json;
+using UnityEngine;
+using VRC2BeatSaber.Audio;
+using VRC2BeatSaber.IK;
+using VRC2BeatSaber.Models;
+using VRC2BeatSaber.Physics;
+using Logger = IPA.Logging.Logger;
+
+namespace VRC2BeatSaber.Avatar
+{
+    public class AvatarEntry
+    {
+        public string FilePath { get; set; }
+        public string FileName { get; set; }
+        public string DisplayName { get; set; }
+    }
+
+    public class LoadedAvatarInstance : IDisposable
+    {
+        public AvatarEntry Entry { get; set; }
+        public VrcBsAvatarManifest Manifest { get; set; }
+        public AssetBundle Bundle { get; set; }
+        public GameObject RootObject { get; set; }
+        public AvatarIKController IKController { get; set; }
+        public VrcPhysBoneSimulator PhysBones { get; set; }
+        public AvatarLipSyncController LipSync { get; set; }
+
+        public void Dispose()
+        {
+            if (RootObject != null)
+            {
+                UnityEngine.Object.Destroy(RootObject);
+                RootObject = null;
+            }
+            if (Bundle != null)
+            {
+                Bundle.Unload(true);
+                Bundle = null;
+            }
+        }
+    }
+
+    public class AvatarLoader
+    {
+        private readonly Logger _log;
+        public string PrimaryAvatarsFolder { get; }
+        public string SharedAvatarsFolder { get; }
+
+        public AvatarLoader(Logger log)
+        {
+            _log = log;
+            PrimaryAvatarsFolder = Path.Combine(UnityGame.InstallPath, "VrcAvatars");
+            Directory.CreateDirectory(PrimaryAvatarsFolder);
+
+            // Also support BSManager's SharedContent/VrcAvatars automatically!
+            string parentDir = Directory.GetParent(UnityGame.InstallPath)?.Parent?.FullName;
+            if (!string.IsNullOrEmpty(parentDir))
+            {
+                string shared = Path.Combine(parentDir, "SharedContent", "VrcAvatars");
+                if (Directory.Exists(shared))
+                    SharedAvatarsFolder = shared;
+            }
+            if (string.IsNullOrEmpty(SharedAvatarsFolder))
+            {
+                string fallbackShared = @"D:\BSManager\SharedContent\VrcAvatars";
+                if (Directory.Exists(fallbackShared))
+                    SharedAvatarsFolder = fallbackShared;
+            }
+        }
+
+        public List<AvatarEntry> DiscoverAvatars()
+        {
+            var entries = new List<AvatarEntry>();
+            var seenNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+            void ScanDir(string dir)
+            {
+                if (string.IsNullOrEmpty(dir) || !Directory.Exists(dir)) return;
+                foreach (string path in Directory.GetFiles(dir, "*.vrcbs", SearchOption.TopDirectoryOnly))
+                {
+                    string fileName = Path.GetFileName(path);
+                    if (!seenNames.Add(fileName)) continue;
+                    entries.Add(new AvatarEntry
+                    {
+                        FilePath = path,
+                        FileName = fileName,
+                        DisplayName = Path.GetFileNameWithoutExtension(path)
+                    });
+                }
+            }
+
+            ScanDir(PrimaryAvatarsFolder);
+            ScanDir(SharedAvatarsFolder);
+
+            return entries.OrderBy(e => e.DisplayName, StringComparer.OrdinalIgnoreCase).ToList();
+        }
+
+        public LoadedAvatarInstance LoadAvatar(AvatarEntry entry)
+        {
+            if (entry == null || !File.Exists(entry.FilePath))
+                return null;
+
+            AssetBundle bundle = null;
+            try
+            {
+                _log.Info($"Chargement de l'avatar VRCBS : {entry.FileName}...");
+                bundle = AssetBundle.LoadFromFile(entry.FilePath);
+                if (bundle == null)
+                {
+                    _log.Error($"Impossible d'ouvrir le bundle AssetBundle : {entry.FilePath}");
+                    return null;
+                }
+
+                // 1. Parse JSON manifest (zero script GUID dependency!)
+                VrcBsAvatarManifest manifest = null;
+                TextAsset manifestAsset = bundle.LoadAsset<TextAsset>("vrcbs_manifest")
+                                          ?? bundle.LoadAsset<TextAsset>("vrcbs_manifest.json")
+                                          ?? bundle.LoadAllAssets<TextAsset>().FirstOrDefault();
+
+                if (manifestAsset != null && !string.IsNullOrWhiteSpace(manifestAsset.text))
+                {
+                    manifest = JsonConvert.DeserializeObject<VrcBsAvatarManifest>(manifestAsset.text);
+                }
+
+                if (manifest == null)
+                {
+                    _log.Warn("vrcbs_manifest.json absent du bundle, utilisation des paramètres par défaut.");
+                    manifest = new VrcBsAvatarManifest { avatarName = entry.DisplayName };
+                }
+
+                // 2. Load avatar prefab
+                GameObject prefab = null;
+                if (!string.IsNullOrEmpty(manifest.prefabAssetName))
+                    prefab = bundle.LoadAsset<GameObject>(manifest.prefabAssetName);
+                if (prefab == null)
+                    prefab = bundle.LoadAllAssets<GameObject>().FirstOrDefault();
+
+                if (prefab == null)
+                {
+                    _log.Error($"Aucun prefab GameObject trouvé dans {entry.FileName}.");
+                    bundle.Unload(true);
+                    return null;
+                }
+
+                GameObject instance = UnityEngine.Object.Instantiate(prefab);
+                instance.name = $"[VRC2BS] {manifest.avatarName}";
+                UnityEngine.Object.DontDestroyOnLoad(instance);
+
+                // 3. Validate shaders & optionally invoke AssetBundleLoadingTools.ShaderRepair fallback
+                VerifyAndRepairShaders(instance);
+
+                // 3b. Runtime safety-net: merge any unmerged clothing/accessory armatures (e.g. Ultra_Armature
+                //     nested inside Head or AvatarRoot) onto the main Humanoid skeleton so sleeves & gloves follow arms!
+                int reboundClothing = RebindDuplicateClothingArmatures(instance.transform, manifest);
+                if (reboundClothing > 0)
+                {
+                    _log.Info($"Fusion vêtements runtime : {reboundClothing} os de vêtements reliés au squelette principal.");
+                }
+
+                // 4. Attach PhysBones simulator, LipSync, & IK controller
+                var physBones = instance.AddComponent<VrcPhysBoneSimulator>();
+                physBones.Initialize(manifest);
+
+                var lipSync = instance.AddComponent<AvatarLipSyncController>();
+                lipSync.Initialize(manifest);
+
+                var ik = instance.AddComponent<AvatarIKController>();
+                ik.Initialize(manifest, physBones);
+
+                _log.Info(
+                    $"Avatar chargé : {manifest.avatarName} (Digitigrade={manifest.isDigitigrade}, " +
+                    $"PhysBones={physBones.ActiveChainCount} chaînes / {physBones.ActiveBoneCount} bones, " +
+                    $"LipSync={(lipSync.HasVisemes ? "Visèmes OK" : "Mâchoire/Fallback")})");
+
+                return new LoadedAvatarInstance
+                {
+                    Entry = entry,
+                    Manifest = manifest,
+                    Bundle = bundle,
+                    RootObject = instance,
+                    IKController = ik,
+                    PhysBones = physBones,
+                    LipSync = lipSync
+                };
+            }
+            catch (Exception ex)
+            {
+                _log.Error($"Erreur chargement avatar {entry.FileName} : {ex}");
+                if (bundle != null) bundle.Unload(true);
+                return null;
+            }
+        }
+
+        private int RebindDuplicateClothingArmatures(Transform root, VrcBsAvatarManifest manifest)
+        {
+            if (root == null || manifest?.bones == null) return 0;
+
+            Transform F(string path) => string.IsNullOrEmpty(path) ? null : root.Find(path);
+            Transform mainHips = F(manifest.bones.hips);
+            if (mainHips == null) return 0;
+
+            // Detect any secondary Armature or duplicate hips anywhere under root (even nested inside Head or Armature!)
+            var secondaryRoots = new HashSet<Transform>();
+            foreach (var tr in root.GetComponentsInChildren<Transform>(true))
+            {
+                if (tr == root || tr == mainHips || tr == mainHips.parent) continue;
+                string lower = tr.name.ToLowerInvariant();
+                if (lower.Contains("armature") || (lower == "hips" && tr != mainHips))
+                    secondaryRoots.Add(tr);
+            }
+
+            var mainSet = new HashSet<Transform>();
+            var mainExact = new Dictionary<string, Transform>(StringComparer.OrdinalIgnoreCase);
+            var mainNorm = new Dictionary<string, Transform>(StringComparer.OrdinalIgnoreCase);
+
+            void Register(Transform t)
+            {
+                if (t == null) return;
+                mainSet.Add(t);
+                if (!mainExact.ContainsKey(t.name)) mainExact[t.name] = t;
+                string n = NormalizeBone(t.name);
+                if (!string.IsNullOrEmpty(n) && !mainNorm.ContainsKey(n)) mainNorm[n] = t;
+            }
+
+            // Register manifest Humanoid bones first
+            Register(mainHips);
+            Register(F(manifest.bones.spine));
+            Register(F(manifest.bones.chest));
+            Register(F(manifest.bones.upperChest));
+            Register(F(manifest.bones.neck));
+            Register(F(manifest.bones.head));
+            Register(F(manifest.bones.leftShoulder));
+            Register(F(manifest.bones.leftUpperArm));
+            Register(F(manifest.bones.leftLowerArm));
+            Register(F(manifest.bones.leftHand));
+            Register(F(manifest.bones.rightShoulder));
+            Register(F(manifest.bones.rightUpperArm));
+            Register(F(manifest.bones.rightLowerArm));
+            Register(F(manifest.bones.rightHand));
+            Register(F(manifest.bones.leftUpperLeg));
+            Register(F(manifest.bones.leftLowerLeg));
+            Register(F(manifest.bones.leftFoot));
+            Register(F(manifest.bones.rightUpperLeg));
+            Register(F(manifest.bones.rightLowerLeg));
+            Register(F(manifest.bones.rightFoot));
+
+            // Walk mainHips hierarchy (fingers, ears, tail, etc.), stopping at secondary armatures
+            void WalkMain(Transform cur)
+            {
+                if (cur == null || secondaryRoots.Contains(cur)) return;
+                Register(cur);
+                for (int i = 0; i < cur.childCount; i++)
+                    WalkMain(cur.GetChild(i));
+            }
+            WalkMain(mainHips);
+
+            Transform FindMatch(string name)
+            {
+                if (string.IsNullOrEmpty(name)) return null;
+                if (mainExact.TryGetValue(name, out Transform t)) return t;
+                string norm = NormalizeBone(name);
+                if (!string.IsNullOrEmpty(norm) && mainNorm.TryGetValue(norm, out t)) return t;
+                int sep = name.IndexOfAny(new[] { '_', '.', ' ', '-' });
+                if (sep > 0 && sep + 1 < name.Length)
+                {
+                    string tail = name.Substring(sep + 1);
+                    if (mainExact.TryGetValue(tail, out t)) return t;
+                    string tailNorm = NormalizeBone(tail);
+                    if (!string.IsNullOrEmpty(tailNorm) && mainNorm.TryGetValue(tailNorm, out t)) return t;
+                }
+                return null;
+            }
+
+            int rebound = 0;
+            var reparentUnique = new List<(Transform child, Transform targetParent)>();
+
+            foreach (var smr in root.GetComponentsInChildren<SkinnedMeshRenderer>(true))
+            {
+                if (smr == null || smr.bones == null || smr.bones.Length == 0) continue;
+                var bones = smr.bones;
+                bool changed = false;
+
+                for (int i = 0; i < bones.Length; i++)
+                {
+                    Transform b = bones[i];
+                    if (b == null || mainSet.Contains(b)) continue;
+
+                    Transform match = FindMatch(b.name);
+                    if (match != null)
+                    {
+                        bones[i] = match;
+                        changed = true;
+                        rebound++;
+                    }
+                    else if (b.parent != null && !mainSet.Contains(b.parent))
+                    {
+                        // Walk up unique clothing bone chain (e.g. Bag_Physic -> Bag -> Ultra_Armature/.../upperchest)
+                        // until we hit the nearest secondary bone that matches a main Armature bone!
+                        Transform topUnique = b;
+                        Transform targetMainParent = null;
+                        while (topUnique.parent != null && topUnique.parent != root && !mainSet.Contains(topUnique.parent))
+                        {
+                            Transform pm = FindMatch(topUnique.parent.name);
+                            if (pm != null)
+                            {
+                                targetMainParent = pm;
+                                break;
+                            }
+                            topUnique = topUnique.parent;
+                        }
+                        if (targetMainParent != null)
+                        {
+                            reparentUnique.Add((topUnique, targetMainParent));
+                        }
+                    }
+                }
+
+                if (changed)
+                {
+                    smr.bones = bones;
+                    if (smr.rootBone != null && !mainSet.Contains(smr.rootBone))
+                    {
+                        smr.rootBone = FindMatch(smr.rootBone.name) ?? mainHips;
+                    }
+                }
+            }
+
+            var moved = new HashSet<Transform>();
+            foreach (var (child, targetParent) in reparentUnique)
+            {
+                if (child == null || targetParent == null || !moved.Add(child)) continue;
+                if (targetParent.IsChildOf(child)) continue;
+                child.SetParent(targetParent, true);
+                rebound++;
+            }
+
+            return rebound;
+        }
+
+        private static string NormalizeBone(string name)
+        {
+            if (string.IsNullOrEmpty(name)) return "";
+            var chars = new List<char>(name.Length);
+            foreach (char c in name.ToLowerInvariant())
+            {
+                if (char.IsLetterOrDigit(c)) chars.Add(c);
+            }
+            return new string(chars.ToArray());
+        }
+
+        private void VerifyAndRepairShaders(GameObject root)
+        {
+            bool needsRepair = false;
+            foreach (var r in root.GetComponentsInChildren<Renderer>(true))
+            {
+                foreach (var m in r.sharedMaterials)
+                {
+                    if (m == null) continue;
+                    if (m.shader == null || !m.shader.isSupported || m.shader.name == "Hidden/InternalErrorShader")
+                    {
+                        needsRepair = true;
+                        break;
+                    }
+                }
+                if (needsRepair) break;
+            }
+
+            if (!needsRepair) return;
+
+            // Optional reflection call into AssetBundleLoadingTools.Utilities.ShaderRepair if installed
+            try
+            {
+                Type repairType = Type.GetType("AssetBundleLoadingTools.Utilities.ShaderRepair, AssetBundleLoadingTools");
+                MethodInfo fixMethod = repairType?.GetMethod("FixShadersOnGameObject", BindingFlags.Public | BindingFlags.Static);
+                if (fixMethod != null)
+                {
+                    _log.Info("Réparation automatique des shaders via AssetBundleLoadingTools...");
+                    fixMethod.Invoke(null, new object[] { root });
+                    return;
+                }
+            }
+            catch (Exception ex)
+            {
+                _log.Warn($"ShaderRepair indisponible : {ex.Message}");
+            }
+
+            // Ultimate fallback to Beat Saber built-in shader if a material failed to load
+            Shader fallback = Shader.Find("Custom/Glowing") ?? Shader.Find("Standard") ?? Shader.Find("Mobile/Diffuse");
+            if (fallback == null) return;
+
+            foreach (var r in root.GetComponentsInChildren<Renderer>(true))
+            {
+                foreach (var m in r.materials)
+                {
+                    if (m != null && (m.shader == null || !m.shader.isSupported || m.shader.name == "Hidden/InternalErrorShader"))
+                    {
+                        m.shader = fallback;
+                    }
+                }
+            }
+        }
+    }
+}

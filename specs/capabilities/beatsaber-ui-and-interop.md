@@ -1,0 +1,34 @@
+# Capability Spec: Beat Saber GUI, 3D Mirror, T-Pose Preview & Mod Interop
+
+**Status:** Implemented (v1.1)  
+**Scope:** `BeatSaberMod/VRC2BeatSaber/UI/`, `BeatSaberMod/VRC2BeatSaber/Integration/`, `Plugin.cs`
+
+## Requirements (EARS)
+
+### U1. Dedicated 4-Tab Mod Menu (BSML)
+- **THE SYSTEM SHALL** register a `VRC Avatar` button in the Beat Saber main menu's left **Mods** column via `MenuButtons.RegisterButton(...)`, opening `VrcAvatarFlowCoordinator` → `VrcAvatarMainViewController`.
+- **THE SYSTEM SHALL** also register a compact quick-access panel in `GameplaySetup` (`VRC Avatar` tab) and `BSMLSettings`.
+- **THE SYSTEM SHALL** isolate `<tab-selector>` in the top band (`anchor-min-y="0.88"` to `0.98`) and place all `<tab>` panels strictly inside a separate lower `<bg>` (`anchor-min-y="0.02"` to `0.84`) so controls never overlap or block pointer clicks.
+- **THE SYSTEM SHALL** explicitly assign `Values` and call `UpdateChoices()` on every BSML `DropDownListSetting` (`avatar-dropdown`, `mic-dropdown`, `quick-avatar-dropdown`) whenever choices refresh.
+- **THE SYSTEM SHALL** organize settings into 4 French-labeled tabs:
+  1. **Avatars**: Enable toggle, CustomAvatars auto-toggle, `.vrcbs` selector, Reload, 3D Mirror toggle, live avatar stats.
+  2. **Calibration**: Live HMD height / hand span / scale readout, live countdown status, `Auto Taille (3s)`, `Auto Bras T-Pose (4s)`, `Reset`, Calibration Mode (`Height` / `ArmSpan` / `Manual`), Manual Scale, Arm Scale, Floor Offset, Body Z Offset, Hand X/Y/Z offsets, Wrist Roll/Pitch offsets.
+  3. **Voix & Visage**: LipSync toggle, Microphone selector, Sensitivity, Noise Threshold, Refresh Mics + live voice level meter, Eye Blink toggle.
+  4. **PhysBones & Visuel**: PhysBones toggle/intensity/gravity/colliders, 1st-person body/head visibility, Show in Menu, Keep 3D Mirror in Main Menu, Toon Brightness & Beat Saber Bloom sliders.
+
+### U2. Real 3D Mirror (`VrcAvatarMirror`)
+- **WHEN** the `VRC Avatar` mod menu is open (or `ShowMenuMirrorPreview` is enabled in the main menu), **THE SYSTEM SHALL** display a real `RenderTexture` (1024×1536, horizontally mirrored UV) 3D mirror framed to the right of the menu (`VRC2BS_MirrorCamera`), showing the player's full reflected avatar including head, ears, visor, LipSync mouth, and PhysBones, excluding UI layer 5.
+- **WHEN** entering a gameplay song, **THE SYSTEM SHALL** immediately disable the mirror and its camera (`0 FPS` gameplay overhead).
+
+### U3. Miniature Rotating T-Pose Preview (`VrcAvatarMiniaturePreview`)
+- **WHEN** the `VRC Avatar` mod menu is open, **THE SYSTEM SHALL** display a slowly rotating miniature (~0.72m tall) T-Pose clone of the currently selected `.vrcbs` avatar on a pedestal to the left of the menu, refreshing automatically when switching avatars and hiding completely upon closing the menu or entering gameplay.
+
+### U4. Bidirectional Mutual Exclusion with `CustomAvatar.dll`
+- **THE SYSTEM SHALL** declare `"CustomAvatar"` in `manifest.json` `"loadAfter"` and resolve `CustomAvatar.Player.PlayerAvatarManager` via reflection + Zenject `TryResolve` (zero hard dependency).
+- **WHEN** `AutoToggleCustomAvatars` is true AND `VRC2BeatSaber` activates an avatar, **THE SYSTEM SHALL** remember the active CustomAvatar filename and unload CustomAvatar (`SwitchToAvatarAsync(null, null)`).
+- **WHEN** `AutoToggleCustomAvatars` is true AND `VRC2BeatSaber` is disabled or set to `(Aucun)`, **THE SYSTEM SHALL** restore the remembered CustomAvatar (or `LoadAvatarFromSettingsAsync()`).
+- **WHEN** `AutoToggleCustomAvatars` is true AND the user selects an avatar inside CustomAvatars (`avatarChanged` event with non-null `SpawnedAvatar`), **THE SYSTEM SHALL** automatically disable `VRC2BeatSaber`.
+
+## Known Gaps / Open Questions
+- [ ] **Open**: Allow dragging/repositioning the 3D Mirror & Miniature Pedestal in VR or choosing Left/Right placement via slider.
+- [ ] **Open**: Support showing a miniature T-Pose preview for hovered/unloaded `.vrcbs` files in a scrollable card grid if the user collects many avatars.

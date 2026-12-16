@@ -1,0 +1,39 @@
+# Capability Spec: Beat Saber 1.40.8 Avatar Runtime
+
+**Status:** Implemented (v1.1)  
+**Scope:** `BeatSaberMod/VRC2BeatSaber/` (`Avatar/`, `IK/`, `Physics/`, `Audio/`, `Configuration/`, `Models/`)  
+**Target:** Beat Saber `1.40.8` (`net472`, Unity `2022.3.22f1`, BSIPA + SiraUtil)
+
+## Requirements (EARS)
+
+### R1. Bundle Loading & Runtime Self-Healing
+- **THE SYSTEM SHALL** discover `.vrcbs` bundles in `<BeatSaber>\VrcAvatars\` and `D:\BSManager\SharedContent\VrcAvatars\` (deduplicated by filename).
+- **WHEN** loading a `.vrcbs` bundle, **THE SYSTEM SHALL** deserialize `vrcbs_manifest.json`, instantiate the prefab with `DontDestroyOnLoad`, run `RebindDuplicateClothingArmatures` (including ancestor-walk reparenting for bags/belts/straps) so older exports also work cleanly, and invoke optional `AssetBundleLoadingTools.ShaderRepair` via reflection if any material shader is unsupported.
+
+### R2. 3-Point Procedural IK (No FBT Required) & FPFC Pose
+- **WHEN** in Gameplay, **THE SYSTEM SHALL** track head and hands via `PlayerTransforms`; **WHEN** in Menu, via `MenuPlayerController` (reflection-safe); with `UnityEngine.XR.InputDevices` + `Camera.main` fallback.
+- **WHEN** in FPFC or when controllers are inactive/stacked/at origin, **THE SYSTEM SHALL** place arms in a natural relaxed A-pose with gentle breathing instead of T-pose.
+- **THE SYSTEM SHALL** capture rig-agnostic T-pose rest alignment offsets for Left Hand, Right Hand, Neck, and Head at initialization so wrists and heads orient accurately on Blender, Unity, and VRChat furry rigs regardless of bone roll, with optional user `HandRollOffset` / `HandPitchOffset` fine-tuning.
+- **THE SYSTEM SHALL** solve 2-bone analytical arms and grounded 2-bone legs preserving digitigrade foot orientation when `isDigitigrade == true`.
+
+### R3. Automatic Floor Leveling & Timed VR Calibration
+- **WHEN** an avatar loads, **THE SYSTEM SHALL** measure the lowest local sole/shoe mesh bound (`_avatarLowestFootY`) and automatically ground the avatar flush on Beat Saber's floor (`y = 0`), plus optional user `FloorOffset`.
+- **WHEN** the user triggers **Auto Bras T-Pose**, **THE SYSTEM SHALL** run a 4-second live countdown, average 8 frames of hand distance and head height, apply `CalibrationMode = "ArmSpan"`, update `CalibratedPlayerHeight` and `CalibratedPlayerArmSpan`, reset `FloorOffset = 0`, and report the resulting scale ratio.
+- **WHEN** the user triggers **Auto Taille**, **THE SYSTEM SHALL** run a 3-second live countdown, average standing head height, apply `CalibrationMode = "Height"`, and reset `FloorOffset = 0`.
+
+### R4. True Headless First-Person View (VR HMD + PC 1st-Person Camera)
+- **WHEN** an avatar loads, **THE SYSTEM SHALL** build a headless index-buffer mesh clone (`BuildHeadlessMesh`) for every readable shared `SkinnedMeshRenderer` containing `Head`/child-weighted vertices (`headWeight > 0.05f`), removing all head, snout, ear, and neck-seam triangles, and flag separate head-only renderers (hair, visor/eyeglasses, eyes, eyelashes, tongue) for 1st-person hiding.
+- **WHEN** any 1st-person camera renders — including VR HMD (`Camera.main` / `stereoEnabled`) AND PC 1st-person cameras (`SmoothCamera`, `Camera2 FirstPerson`, or any camera within `0.45m` of the avatar's head) — **THE SYSTEM SHALL** swap to `headlessMesh` and hide head-only renderers in `Camera.onPreCull`, then restore full meshes and renderers in `Camera.onPostRender`.
+- **WHEN** a 3rd-person camera (`> 0.45m` from head) OR `VRC2BS_MirrorCamera` renders, **THE SYSTEM SHALL** render the complete avatar including full head, ears, visor, and LipSync mouth.
+
+### R5. Full-Body VRChat PhysBones Runtime Engine
+- **THE SYSTEM SHALL** execute `VrcPhysBoneSimulator.StepSimulation(dt)` strictly after IK in `LateUpdate` with zero per-frame GC allocations.
+- **THE SYSTEM SHALL** simulate `pull`, `spring`, `stiffness`, `immobile` (with teleport guard), `gravity` + `gravityFalloff`, `endpointPosition`, `multiChildType`, angle limits (`limitType`, `maxAngleX`), and `VRCPhysBoneCollider` (Sphere, Capsule, Plane, `insideBounds`) across all body chains (ears, tail, cheeks, fluff, wings, clothing).
+
+### R6. Microphone LipSync & Eye Blinking
+- **WHEN** `EnableLipSync` is true, **THE SYSTEM SHALL** stream audio from the selected `UnityEngine.Microphone` device (16 kHz ring buffer) and map RMS + Zero-Crossing Rate smoothly onto `vrc.v_aa`, `vrc.v_oh`, `vrc.v_ou`, `vrc.v_ih`, `vrc.v_e`, `vrc.v_ch`, `vrc.v_ss` (or rotate the `Jaw` bone if no visemes exist).
+- **WHEN** `EnableEyeBlink` is true, **THE SYSTEM SHALL** trigger natural randomized 160ms eye blinks on detected blink blendshapes.
+
+## Approved Roadmap (Planned Changes)
+- **Finger Grip Curl (Saber Hold)**: Keep lightweight 3-point IK (no FBT overhead) and add finger-bone grip curl when holding sabers in Gameplay / pressing VR controller grip & trigger buttons.
+- **Full-Body Tracking (FBT)**: Explicitly deferred / out of scope for now to prioritize maximum VR FPS.

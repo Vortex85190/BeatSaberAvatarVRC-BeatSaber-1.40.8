@@ -1,0 +1,171 @@
+using UnityEngine;
+
+namespace VRC2BeatSaber.UI
+{
+    /// <summary>
+    /// Real 3D RenderTexture mirror placed beside the VRC2BeatSaber menu in VR.
+    /// Shows a true horizontally-mirrored full-body reflection (including full head, ears,
+    /// visor, PhysBones, and LipSync mouth!) while your VR HMD remains headless in 1st-person.
+    /// Automatically disabled during gameplay (0 FPS cost in songs).
+    /// </summary>
+    public class VrcAvatarMirror : MonoBehaviour
+    {
+        public const string MirrorCameraName = "VRC2BS_MirrorCamera";
+
+        private GameObject _mirrorRoot;
+        private Camera _mirrorCam;
+        private RenderTexture _renderTexture;
+        private Material _mirrorMat;
+        private Material _frameMat;
+        private bool _isVisible;
+
+        private Transform _avatarTarget;
+        private bool _isMenuOpen;
+        private bool _keepInMainMenu;
+
+        public bool IsMirrorActive => _isVisible;
+
+        public void SetAvatarTarget(Transform avatarRoot)
+        {
+            _avatarTarget = avatarRoot;
+        }
+
+        public void SetMenuOpen(bool open)
+        {
+            _isMenuOpen = open;
+            UpdateVisibility();
+        }
+
+        public void SetKeepInMainMenu(bool keep)
+        {
+            _keepInMainMenu = keep;
+            UpdateVisibility();
+        }
+
+        public void ForceHideForGameplay()
+        {
+            _isMenuOpen = false;
+            SetActiveInternal(false);
+        }
+
+        private void UpdateVisibility()
+        {
+            bool wantShow = (_isMenuOpen || _keepInMainMenu) && _avatarTarget != null;
+            SetActiveInternal(wantShow);
+        }
+
+        private void EnsureCreated()
+        {
+            if (_mirrorRoot != null) return;
+
+            _mirrorRoot = new GameObject("[VRC2BS] MenuMirror");
+            _mirrorRoot.transform.SetParent(transform, false);
+
+            // Positioned to the right of the Beat Saber main menu panel, facing slightly toward the player
+            _mirrorRoot.transform.position = new Vector3(2.10f, 1.32f, 2.25f);
+            _mirrorRoot.transform.rotation = Quaternion.Euler(0f, 34f, 0f);
+
+            // RenderTexture for crisp full-body reflection
+            _renderTexture = new RenderTexture(1024, 1536, 16, RenderTextureFormat.ARGB32)
+            {
+                name = "VRC2BS_MirrorRT",
+                antiAliasing = 2
+            };
+            _renderTexture.Create();
+
+            // Outer frame (dark sleek border)
+            GameObject frame = GameObject.CreatePrimitive(PrimitiveType.Quad);
+            frame.name = "MirrorFrame";
+            frame.transform.SetParent(_mirrorRoot.transform, false);
+            frame.transform.localPosition = new Vector3(0f, 0f, 0.015f);
+            frame.transform.localScale = new Vector3(1.58f, 2.28f, 1f);
+            DestroyCollider(frame);
+
+            Shader unlitColor = Shader.Find("Unlit/Color") ?? Shader.Find("Sprites/Default") ?? Shader.Find("Standard");
+            _frameMat = new Material(unlitColor);
+            if (_frameMat.HasProperty("_Color"))
+                _frameMat.SetColor("_Color", new Color(0.28f, 0.16f, 0.55f, 1f));
+            frame.GetComponent<MeshRenderer>().sharedMaterial = _frameMat;
+
+            // Mirror surface quad (flipped X UV for true mirror reflection!)
+            GameObject glass = GameObject.CreatePrimitive(PrimitiveType.Quad);
+            glass.name = "MirrorSurface";
+            glass.transform.SetParent(_mirrorRoot.transform, false);
+            glass.transform.localPosition = Vector3.zero;
+            glass.transform.localScale = new Vector3(1.50f, 2.20f, 1f);
+            DestroyCollider(glass);
+
+            Shader unlitTex = Shader.Find("Unlit/Texture") ?? Shader.Find("Sprites/Default") ?? Shader.Find("Standard");
+            _mirrorMat = new Material(unlitTex);
+            _mirrorMat.mainTexture = _renderTexture;
+            // Horizontal flip so raising your right hand reflects on the right like a real mirror!
+            _mirrorMat.mainTextureScale = new Vector2(-1f, 1f);
+            _mirrorMat.mainTextureOffset = new Vector2(1f, 0f);
+            glass.GetComponent<MeshRenderer>().sharedMaterial = _mirrorMat;
+
+            // Dedicated Mirror Camera (positioned in front of the avatar looking directly at it)
+            GameObject camObj = new GameObject(MirrorCameraName);
+            camObj.transform.SetParent(_mirrorRoot.transform, false);
+            _mirrorCam = camObj.AddComponent<Camera>();
+            _mirrorCam.targetTexture = _renderTexture;
+            _mirrorCam.clearFlags = CameraClearFlags.SolidColor;
+            _mirrorCam.backgroundColor = new Color(0.07f, 0.04f, 0.14f, 1f);
+            _mirrorCam.fieldOfView = 46f;
+            _mirrorCam.nearClipPlane = 0.05f;
+            _mirrorCam.farClipPlane = 20f;
+            _mirrorCam.stereoTargetEye = StereoTargetEyeMask.None;
+            _mirrorCam.depth = -10f;
+            // Exclude UI layer (5) so menus don't cover your reflection!
+            _mirrorCam.cullingMask = ~(1 << 5);
+        }
+
+        private void SetActiveInternal(bool active)
+        {
+            if (active) EnsureCreated();
+            _isVisible = active;
+            if (_mirrorRoot != null)
+                _mirrorRoot.SetActive(active);
+            if (_mirrorCam != null)
+                _mirrorCam.enabled = active;
+        }
+
+        private void LateUpdate()
+        {
+            if (!_isVisible || _mirrorCam == null || _avatarTarget == null) return;
+
+            // Keep mirror camera cleanly framed on the avatar from the front (~2.4m away)
+            // so the full body (feet on floor -> ears at top) fits inside the mirror!
+            Vector3 avatarPos = _avatarTarget.position;
+            Vector3 avatarFwd = _avatarTarget.forward;
+            avatarFwd.y = 0f;
+            if (avatarFwd.sqrMagnitude < 0.001f) avatarFwd = Vector3.forward;
+            avatarFwd.Normalize();
+
+            float scale = Mathf.Clamp(_avatarTarget.localScale.y, 0.5f, 2.0f);
+            Vector3 lookCenter = avatarPos + Vector3.up * (0.98f * scale);
+            Vector3 camPos = lookCenter + avatarFwd * (2.55f * scale) + Vector3.up * (0.08f * scale);
+
+            _mirrorCam.transform.position = camPos;
+            _mirrorCam.transform.LookAt(lookCenter, Vector3.up);
+        }
+
+        private static void DestroyCollider(GameObject go)
+        {
+            var col = go.GetComponent<Collider>();
+            if (col != null) Destroy(col);
+        }
+
+        private void OnDestroy()
+        {
+            if (_mirrorCam != null) _mirrorCam.targetTexture = null;
+            if (_renderTexture != null)
+            {
+                _renderTexture.Release();
+                Destroy(_renderTexture);
+            }
+            if (_mirrorMat != null) Destroy(_mirrorMat);
+            if (_frameMat != null) Destroy(_frameMat);
+            if (_mirrorRoot != null) Destroy(_mirrorRoot);
+        }
+    }
+}

@@ -1,0 +1,1174 @@
+using System;
+using System.Collections;
+using System.Collections.Generic;
+using UnityEngine;
+using UnityEngine.XR;
+using VRC2BeatSaber.Configuration;
+using VRC2BeatSaber.Models;
+using VRC2BeatSaber.UI;
+
+namespace VRC2BeatSaber.IK
+{
+    /// <summary>
+    /// 3-Point Procedural Full-Body IK Controller for Beat Saber 1.40.8 (no FBT required!).
+    /// Features:
+    /// - Height AND Arm-Span calibration (1-click auto-calibrate in VR!)
+    /// - Relaxed standing idle/breathing pose in FPFC / when controllers are inactive (no stiff T-pose!)
+    /// - Analytical 2-bone arm IK + grounded plantigrade/digitigrade leg IK
+    /// - VRChat-style 1st-person head hiding (Camera.onPreCull/onPostRender -> full head visible in Camera2!)
+    /// - Automatic natural eye blinking + runtime shader brightness/bloom control
+    /// </summary>
+    public class AvatarIKController : MonoBehaviour
+    {
+        private VrcBsAvatarManifest _manifest;
+        private Physics.VrcPhysBoneSimulator _physBones;
+
+        // Resolved Humanoid Bones
+        private Transform _hips, _spine, _chest, _upperChest, _neck, _head;
+        private Transform _leftShoulder, _leftUpperArm, _leftLowerArm, _leftHand;
+        private Transform _rightShoulder, _rightUpperArm, _rightLowerArm, _rightHand;
+        private Transform _leftUpperLeg, _leftLowerLeg, _leftFoot;
+        private Transform _rightUpperLeg, _rightLowerLeg, _rightFoot;
+
+        // Rest local rotations & reference metrics
+        private readonly Dictionary<Transform, Quaternion> _restLocalRots = new Dictionary<Transform, Quaternion>();
+        private Quaternion _leftHandRestOffset = Quaternion.identity;
+        private Quaternion _rightHandRestOffset = Quaternion.identity;
+        private Quaternion _headRestOffset = Quaternion.identity;
+        private Quaternion _neckRestOffset = Quaternion.identity;
+        private Vector3 _headToViewLocal;
+        private float _avatarEyeHeight = 1.55f;
+        private float _avatarArmSpan = 1.55f;
+        private float _avatarHipHeight = 0.90f;
+        private float _avatarLowestFootY = 0.0f;
+        private float _leftFootRestX = -0.11f;
+        private float _rightFootRestX = 0.11f;
+        private float _leftFootRestY = 0.06f;
+        private float _rightFootRestY = 0.06f;
+
+        // First-person head hiding (True headless mesh split + separate head renderers -> 0% inside-of-head!)
+        private struct FirstPersonMeshSwap
+        {
+            public SkinnedMeshRenderer renderer;
+            public Mesh fullMesh;
+            public Mesh headlessMesh;
+        }
+
+        private readonly List<FirstPersonMeshSwap> _fpMeshSwaps = new List<FirstPersonMeshSwap>();
+        private readonly List<Transform> _fpHiddenBones = new List<Transform>();
+        private readonly List<Vector3> _fpHiddenBonesSavedScales = new List<Vector3>();
+        private readonly List<Renderer> _fpHiddenRenderers = new List<Renderer>();
+        private readonly List<bool> _fpHiddenRenderersSavedEnabled = new List<bool>();
+        private readonly List<Renderer> _allRenderers = new List<Renderer>();
+        private readonly List<Material> _allMaterials = new List<Material>();
+        private bool _headHiddenForCamera;
+        private Vector3 _lastWorldHeadPos = new Vector3(0f, 1.65f, 0f);
+
+        // External tracking sources
+        private PlayerTransforms _playerTransforms;
+        private Transform _menuHead;
+        private Transform _menuLeftHand;
+        private Transform _menuRightHand;
+
+        // Live tracking measurements (exposed for Calibration GUI!)
+        public float LiveHeadHeight { get; private set; } = 1.65f;
+        public float LiveHandDistance { get; private set; } = 0.70f;
+        public float AppliedScale { get; private set; } = 1.0f;
+        public bool IsFpfcOrIdleHands { get; private set; }
+        public bool IsCalibrationCountdownRunning { get; private set; }
+        public string CalibrationStatusMessage { get; private set; } = "Debout pour la taille, ou clique Auto Bras (compte à rebours 4s).";
+        public float AvatarReferenceEyeHeight => _avatarEyeHeight;
+        public float AvatarReferenceArmSpan => _avatarArmSpan;
+
+        private Coroutine _calibrationCoroutine;
+
+        // Smooth pelvis yaw
+        private float _smoothedBodyYaw;
+        private bool _yawInitialized;
+
+        // Eye Blink state
+        private SkinnedMeshRenderer _blinkRenderer;
+        private readonly List<int> _blinkIndices = new List<int>();
+        private float _nextBlinkTimer = 2.5f;
+        private float _blinkPhase = -1f;
+
+        private static readonly int BrightnessId = Shader.PropertyToID("_Brightness");
+        private static readonly int BloomAlphaId = Shader.PropertyToID("_BloomAlpha");
+
+        public void Initialize(VrcBsAvatarManifest manifest, Physics.VrcPhysBoneSimulator physBones)
+        {
+            _manifest = manifest;
+            _physBones = physBones;
+
+            foreach (var anim in GetComponentsInChildren<Animator>(true))
+            {
+                anim.enabled = false;
+            }
+
+            ResolveBones(manifest.bones);
+            CaptureRestPose(manifest);
+            SetupFirstPersonTargets(manifest);
+            SetupBlinkTargets(manifest);
+            CacheRenderersAndMaterials();
+            ApplyVisualSettings();
+        }
+
+        private void OnEnable()
+        {
+            Camera.onPreCull += OnCameraPreCull;
+            Camera.onPostRender += OnCameraPostRender;
+        }
+
+        private void OnDisable()
+        {
+            Camera.onPreCull -= OnCameraPreCull;
+            Camera.onPostRender -= OnCameraPostRender;
+            RestoreHeadAfterCamera();
+        }
+
+        private void OnDestroy()
+        {
+            RestoreHeadAfterCamera();
+            for (int i = 0; i < _fpMeshSwaps.Count; i++)
+            {
+                if (_fpMeshSwaps[i].headlessMesh != null)
+                    UnityEngine.Object.Destroy(_fpMeshSwaps[i].headlessMesh);
+            }
+            _fpMeshSwaps.Clear();
+        }
+
+        public void BindGameplay(PlayerTransforms playerTransforms)
+        {
+            _playerTransforms = playerTransforms;
+            _menuHead = null;
+            _menuLeftHand = null;
+            _menuRightHand = null;
+        }
+
+        public void BindMenu(Transform head, Transform leftHand, Transform rightHand)
+        {
+            _playerTransforms = null;
+            _menuHead = head;
+            _menuLeftHand = leftHand;
+            _menuRightHand = rightHand;
+        }
+
+        public void ClearBindings()
+        {
+            _playerTransforms = null;
+            _menuHead = null;
+            _menuLeftHand = null;
+            _menuRightHand = null;
+        }
+
+        /// <summary>
+        /// Starts a 3-second countdown so the player can stand up straight, then auto-calibrates
+        /// player eye height AND aligns the floor level automatically!
+        /// </summary>
+        public void StartTimedHeightCalibration(float countdownSeconds = 3f)
+        {
+            if (_calibrationCoroutine != null) StopCoroutine(_calibrationCoroutine);
+            _calibrationCoroutine = StartCoroutine(CalibrationCountdownRoutine(false, countdownSeconds));
+        }
+
+        /// <summary>
+        /// Starts a 4-second countdown so the player has time to drop controllers / stretch both arms
+        /// straight out into a T-Pose, then averages arm span + eye height + auto floor level!
+        /// </summary>
+        public void StartTimedArmSpanCalibration(float countdownSeconds = 4f)
+        {
+            if (_calibrationCoroutine != null) StopCoroutine(_calibrationCoroutine);
+            _calibrationCoroutine = StartCoroutine(CalibrationCountdownRoutine(true, countdownSeconds));
+        }
+
+        private IEnumerator CalibrationCountdownRoutine(bool calibrateArmSpan, float seconds)
+        {
+            IsCalibrationCountdownRunning = true;
+            float remaining = Mathf.Max(1f, seconds);
+
+            while (remaining > 0f)
+            {
+                int secCeil = Mathf.CeilToInt(remaining);
+                CalibrationStatusMessage = calibrateArmSpan
+                    ? $"Mets-toi en T-Pose (bras écartés) ! Mesure dans {secCeil}s... (actuel : {LiveHandDistance:F2}m)"
+                    : $"Tiens-toi bien droit ! Mesure de la taille dans {secCeil}s... (casque : {LiveHeadHeight:F2}m)";
+                yield return new WaitForSecondsRealtime(0.1f);
+                remaining -= 0.1f;
+            }
+
+            // Sample for 0.4s to average out minor hand/head jitter
+            float sumHeight = 0f;
+            float sumSpan = 0f;
+            int samples = 0;
+            for (int i = 0; i < 8; i++)
+            {
+                sumHeight += LiveHeadHeight;
+                sumSpan += LiveHandDistance;
+                samples++;
+                yield return new WaitForSecondsRealtime(0.05f);
+            }
+
+            float avgHeight = sumHeight / Mathf.Max(1, samples);
+            float avgSpan = sumSpan / Mathf.Max(1, samples);
+            var cfg = PluginConfig.Instance;
+
+            if (avgHeight >= 0.7f && avgHeight <= 2.5f)
+            {
+                cfg.CalibratedPlayerHeight = avgHeight;
+            }
+
+            // Auto-level floor so soles rest flush on Beat Saber's y = 0 platform!
+            cfg.FloorOffset = 0f;
+
+            if (calibrateArmSpan)
+            {
+                if (avgSpan >= 0.55f && avgSpan <= 2.5f)
+                {
+                    cfg.CalibratedPlayerArmSpan = avgSpan;
+                    cfg.CalibrationMode = "ArmSpan";
+                    cfg.ManualScale = 1.0f;
+                    cfg.Changed();
+                    CalibrationStatusMessage =
+                        $"OK ! T-Pose calibrée : envergure {avgSpan:F2}m (ratio {avgSpan / _avatarArmSpan:F2}x), taille {cfg.CalibratedPlayerHeight:F2}m, sol auto !";
+                }
+                else
+                {
+                    cfg.Changed();
+                    CalibrationStatusMessage =
+                        $"Envergure trop faible ({avgSpan:F2}m — es-tu en VR avec les bras écartés ?). Taille + sol calibrés.";
+                }
+            }
+            else
+            {
+                cfg.CalibrationMode = "Height";
+                cfg.AutoHeightScale = true;
+                cfg.ManualScale = 1.0f;
+                cfg.Changed();
+                CalibrationStatusMessage =
+                    $"OK ! Taille calibrée : {cfg.CalibratedPlayerHeight:F2}m (ratio {cfg.CalibratedPlayerHeight / _avatarEyeHeight:F2}x), sol auto !";
+            }
+
+            IsCalibrationCountdownRunning = false;
+            _calibrationCoroutine = null;
+        }
+
+        public void ResetCalibration()
+        {
+            if (_calibrationCoroutine != null)
+            {
+                StopCoroutine(_calibrationCoroutine);
+                _calibrationCoroutine = null;
+            }
+            IsCalibrationCountdownRunning = false;
+            var cfg = PluginConfig.Instance;
+            cfg.CalibrationMode = "Height";
+            cfg.AutoHeightScale = true;
+            cfg.CalibratedPlayerHeight = 1.65f;
+            cfg.CalibratedPlayerArmSpan = _avatarArmSpan;
+            cfg.ManualScale = 1.0f;
+            cfg.ArmScaleMultiplier = 1.0f;
+            cfg.FloorOffset = 0f;
+            cfg.HeadZOffset = -0.04f;
+            cfg.HandForwardOffset = 0f;
+            cfg.HandUpOffset = 0f;
+            cfg.HandSideOffset = 0f;
+            cfg.HandRollOffset = 0f;
+            cfg.HandPitchOffset = 0f;
+            cfg.Changed();
+            CalibrationStatusMessage = "Calibration réinitialisée (sol auto actif).";
+        }
+
+        public void ApplyVisualSettings()
+        {
+            var cfg = PluginConfig.Instance;
+            if (cfg == null) return;
+
+            for (int i = 0; i < _allMaterials.Count; i++)
+            {
+                var mat = _allMaterials[i];
+                if (mat == null) continue;
+                if (mat.HasProperty(BrightnessId))
+                    mat.SetFloat(BrightnessId, Mathf.Clamp(cfg.AvatarBrightness, 0.25f, 2.0f));
+                if (mat.HasProperty(BloomAlphaId))
+                    mat.SetFloat(BloomAlphaId, Mathf.Clamp01(cfg.AvatarBloom));
+            }
+        }
+
+        private void ResolveBones(VrcBsHumanoidBoneMap map)
+        {
+            if (map == null) return;
+            Transform F(string path) => string.IsNullOrEmpty(path) ? null : transform.Find(path);
+
+            _hips = F(map.hips);
+            _spine = F(map.spine);
+            _chest = F(map.chest);
+            _upperChest = F(map.upperChest);
+            _neck = F(map.neck);
+            _head = F(map.head);
+
+            _leftShoulder = F(map.leftShoulder);
+            _leftUpperArm = F(map.leftUpperArm);
+            _leftLowerArm = F(map.leftLowerArm);
+            _leftHand = F(map.leftHand);
+
+            _rightShoulder = F(map.rightShoulder);
+            _rightUpperArm = F(map.rightUpperArm);
+            _rightLowerArm = F(map.rightLowerArm);
+            _rightHand = F(map.rightHand);
+
+            _leftUpperLeg = F(map.leftUpperLeg);
+            _leftLowerLeg = F(map.leftLowerLeg);
+            _leftFoot = F(map.leftFoot);
+
+            _rightUpperLeg = F(map.rightUpperLeg);
+            _rightLowerLeg = F(map.rightLowerLeg);
+            _rightFoot = F(map.rightFoot);
+        }
+
+        private void CaptureRestPose(VrcBsAvatarManifest manifest)
+        {
+            _restLocalRots.Clear();
+            foreach (var tr in GetComponentsInChildren<Transform>(true))
+            {
+                _restLocalRots[tr] = tr.localRotation;
+            }
+
+            _avatarEyeHeight = Mathf.Max(0.5f, manifest.eyeHeight > 0.2f ? manifest.eyeHeight : manifest.viewPosition.y);
+            _avatarArmSpan = Mathf.Max(0.6f, manifest.armSpan > 0.4f ? manifest.armSpan : _avatarEyeHeight);
+
+            if (_leftHand != null && _rightHand != null)
+            {
+                float measured = Vector3.Distance(_leftHand.position, _rightHand.position);
+                if (measured > 0.5f) _avatarArmSpan = measured;
+            }
+
+            if (_hips != null)
+            {
+                _avatarHipHeight = Mathf.Max(0.25f, transform.InverseTransformPoint(_hips.position).y);
+            }
+
+            if (_head != null)
+            {
+                Vector3 viewWorld = transform.TransformPoint(manifest.viewPosition.ToVector3());
+                _headToViewLocal = _head.InverseTransformPoint(viewWorld);
+                _headRestOffset = Quaternion.Inverse(transform.rotation) * _head.rotation;
+            }
+            if (_neck != null)
+            {
+                _neckRestOffset = Quaternion.Inverse(transform.rotation) * _neck.rotation;
+            }
+
+            // Rig-agnostic T-pose hand rest offset (works on Blender, Unity, VRChat furry rigs regardless of bone roll!)
+            // In Beat Saber controller space: +Z = fingers/saber, +Y = thumb, +X = left palm / right back-of-hand.
+            // In T-pose (palms down, thumbs forward along avatar +Z):
+            //   Left hand  : forward = along left arm (-X),  up (thumb) = avatar +Z -> right = -Y (palm)
+            //   Right hand : forward = along right arm (+X), up (thumb) = avatar +Z -> right = +Y (back of hand)
+            if (_leftHand != null)
+            {
+                Vector3 armDirL = (_leftLowerArm != null && Vector3.Distance(_leftHand.position, _leftLowerArm.position) > 0.01f)
+                    ? (_leftHand.position - _leftLowerArm.position).normalized
+                    : -transform.right;
+                Quaternion tposeCtrlL = Quaternion.LookRotation(armDirL, transform.forward);
+                _leftHandRestOffset = Quaternion.Inverse(tposeCtrlL) * _leftHand.rotation;
+            }
+            if (_rightHand != null)
+            {
+                Vector3 armDirR = (_rightLowerArm != null && Vector3.Distance(_rightHand.position, _rightLowerArm.position) > 0.01f)
+                    ? (_rightHand.position - _rightLowerArm.position).normalized
+                    : transform.right;
+                Quaternion tposeCtrlR = Quaternion.LookRotation(armDirR, transform.forward);
+                _rightHandRestOffset = Quaternion.Inverse(tposeCtrlR) * _rightHand.rotation;
+            }
+
+            if (_leftFoot != null)
+            {
+                Vector3 lp = transform.InverseTransformPoint(_leftFoot.position);
+                _leftFootRestX = lp.x;
+                _leftFootRestY = Mathf.Max(0.02f, lp.y);
+            }
+            if (_rightFoot != null)
+            {
+                Vector3 rp = transform.InverseTransformPoint(_rightFoot.position);
+                _rightFootRestX = rp.x;
+                _rightFootRestY = Mathf.Max(0.02f, rp.y);
+            }
+
+            // Compute exact lowest sole Y in local avatar space so feet/shoes rest flush on Beat Saber floor (y = 0)
+            float minLocalY = float.MaxValue;
+            foreach (var r in GetComponentsInChildren<Renderer>(true))
+            {
+                if (r == null || !r.enabled) continue;
+                Vector3 localMin = transform.InverseTransformPoint(r.bounds.min);
+                if (localMin.y < minLocalY) minLocalY = localMin.y;
+            }
+            if (minLocalY < 0.5f && minLocalY > -0.5f)
+            {
+                _avatarLowestFootY = minLocalY;
+            }
+            else
+            {
+                _avatarLowestFootY = 0f;
+            }
+        }
+
+        private void SetupFirstPersonTargets(VrcBsAvatarManifest manifest)
+        {
+            for (int i = 0; i < _fpMeshSwaps.Count; i++)
+            {
+                if (_fpMeshSwaps[i].headlessMesh != null)
+                    UnityEngine.Object.Destroy(_fpMeshSwaps[i].headlessMesh);
+            }
+            _fpMeshSwaps.Clear();
+            _fpHiddenBones.Clear();
+            _fpHiddenBonesSavedScales.Clear();
+            _fpHiddenRenderers.Clear();
+            _fpHiddenRenderersSavedEnabled.Clear();
+
+            // Build complete set of Head + all child bones (ears, snout, jaw, eyes, hair, visor, etc.)
+            var headBoneSet = new HashSet<Transform>();
+            if (_head != null)
+            {
+                foreach (var t in _head.GetComponentsInChildren<Transform>(true))
+                    headBoneSet.Add(t);
+            }
+            if (manifest.firstPersonHiddenBonePaths != null)
+            {
+                foreach (var p in manifest.firstPersonHiddenBonePaths)
+                {
+                    if (string.IsNullOrEmpty(p)) continue;
+                    var t = transform.Find(p);
+                    if (t != null)
+                    {
+                        foreach (var child in t.GetComponentsInChildren<Transform>(true))
+                            headBoneSet.Add(child);
+                        if (!_fpHiddenBones.Contains(t))
+                        {
+                            _fpHiddenBones.Add(t);
+                            _fpHiddenBonesSavedScales.Add(t.localScale);
+                        }
+                    }
+                }
+            }
+            if (_fpHiddenBones.Count == 0 && _head != null)
+            {
+                _fpHiddenBones.Add(_head);
+                _fpHiddenBonesSavedScales.Add(_head.localScale);
+            }
+
+            // Explicit head-only renderers from manifest
+            var explicitHiddenRenderers = new HashSet<Renderer>();
+            if (manifest.firstPersonHiddenRendererPaths != null)
+            {
+                foreach (var p in manifest.firstPersonHiddenRendererPaths)
+                {
+                    if (string.IsNullOrEmpty(p)) continue;
+                    var t = transform.Find(p);
+                    var r = t != null ? t.GetComponent<Renderer>() : null;
+                    if (r != null) explicitHiddenRenderers.Add(r);
+                }
+            }
+
+            string[] headOnlyKeywords =
+            {
+                "hair", "eyeglass", "glass", "visor", "goggle", "sclera", "iris",
+                "eyelash", "brow", "droll", "tongue", "teeth", "tooth", "ear", "horn", "hat", "whisker"
+            };
+
+            // Inspect every Renderer:
+            // - Separate head-only meshes -> disable completely in 1st person
+            // - Shared Body SkinnedMeshRenderers -> build a true Headless Mesh (removes ALL head/snout/neck-seam triangles!)
+            foreach (var r in GetComponentsInChildren<Renderer>(true))
+            {
+                if (r == null) continue;
+                string lower = r.gameObject.name.ToLowerInvariant();
+                bool isUnderHead = _head != null && r.transform.IsChildOf(_head);
+                bool matchesHeadKeyword = false;
+                for (int k = 0; k < headOnlyKeywords.Length; k++)
+                {
+                    if (lower.Contains(headOnlyKeywords[k])) { matchesHeadKeyword = true; break; }
+                }
+
+                if (r is SkinnedMeshRenderer smr && smr.sharedMesh != null && headBoneSet.Count > 0)
+                {
+                    if (explicitHiddenRenderers.Contains(r) || isUnderHead)
+                    {
+                        AddHiddenRenderer(r);
+                        continue;
+                    }
+
+                    // Analyze how many vertices of this SkinnedMeshRenderer are weighted to Head / Head children
+                    var bones = smr.bones;
+                    if (bones != null && bones.Length > 0 && smr.sharedMesh.isReadable)
+                    {
+                        var isHeadBone = new bool[bones.Length];
+                        bool anyHeadBone = false;
+                        for (int b = 0; b < bones.Length; b++)
+                        {
+                            if (bones[b] != null && headBoneSet.Contains(bones[b]))
+                            {
+                                isHeadBone[b] = true;
+                                anyHeadBone = true;
+                            }
+                        }
+
+                        if (!anyHeadBone)
+                        {
+                            if (matchesHeadKeyword) AddHiddenRenderer(r);
+                            continue;
+                        }
+
+                        var weights = smr.sharedMesh.boneWeights;
+                        if (weights != null && weights.Length > 0)
+                        {
+                            int headVertCount = 0;
+                            var dropVert = new bool[weights.Length];
+
+                            for (int v = 0; v < weights.Length; v++)
+                            {
+                                BoneWeight bw = weights[v];
+                                float hw = 0f;
+                                if (bw.boneIndex0 >= 0 && bw.boneIndex0 < isHeadBone.Length && isHeadBone[bw.boneIndex0]) hw += bw.weight0;
+                                if (bw.boneIndex1 >= 0 && bw.boneIndex1 < isHeadBone.Length && isHeadBone[bw.boneIndex1]) hw += bw.weight1;
+                                if (bw.boneIndex2 >= 0 && bw.boneIndex2 < isHeadBone.Length && isHeadBone[bw.boneIndex2]) hw += bw.weight2;
+                                if (bw.boneIndex3 >= 0 && bw.boneIndex3 < isHeadBone.Length && isHeadBone[bw.boneIndex3]) hw += bw.weight3;
+
+                                if (hw > 0.05f)
+                                {
+                                    dropVert[v] = true;
+                                    headVertCount++;
+                                }
+                            }
+
+                            float headRatio = (float)headVertCount / weights.Length;
+                            if (headRatio >= 0.65f)
+                            {
+                                // Mostly head mesh (hair, glasses, eyes, lashes) -> hide entire renderer
+                                AddHiddenRenderer(r);
+                            }
+                            else if (headVertCount > 0)
+                            {
+                                // Shared Body mesh -> build headless index-buffer clone (0% head, 0% stretched neck!)
+                                Mesh headless = BuildHeadlessMesh(smr.sharedMesh, dropVert);
+                                if (headless != null)
+                                {
+                                    _fpMeshSwaps.Add(new FirstPersonMeshSwap
+                                    {
+                                        renderer = smr,
+                                        fullMesh = smr.sharedMesh,
+                                        headlessMesh = headless
+                                    });
+                                }
+                            }
+                        }
+                    }
+                    else if (matchesHeadKeyword)
+                    {
+                        AddHiddenRenderer(r);
+                    }
+                }
+                else
+                {
+                    if (explicitHiddenRenderers.Contains(r) || isUnderHead || matchesHeadKeyword)
+                        AddHiddenRenderer(r);
+                }
+            }
+        }
+
+        private void AddHiddenRenderer(Renderer r)
+        {
+            if (r == null || _fpHiddenRenderers.Contains(r)) return;
+            _fpHiddenRenderers.Add(r);
+            _fpHiddenRenderersSavedEnabled.Add(r.enabled);
+        }
+
+        private static Mesh BuildHeadlessMesh(Mesh source, bool[] dropVertex)
+        {
+            try
+            {
+                Mesh copy = UnityEngine.Object.Instantiate(source);
+                copy.name = source.name + "_FirstPersonHeadless";
+
+                for (int s = 0; s < source.subMeshCount; s++)
+                {
+                    int[] tris = source.GetTriangles(s);
+                    var kept = new List<int>(tris.Length);
+                    for (int i = 0; i + 2 < tris.Length; i += 3)
+                    {
+                        int a = tris[i];
+                        int b = tris[i + 1];
+                        int c = tris[i + 2];
+                        if (dropVertex[a] || dropVertex[b] || dropVertex[c])
+                            continue;
+                        kept.Add(a);
+                        kept.Add(b);
+                        kept.Add(c);
+                    }
+                    copy.SetTriangles(kept, s, false);
+                }
+
+                return copy;
+            }
+            catch (Exception ex)
+            {
+                Plugin.Log?.Warn($"Impossible de créer le mesh sans tête 1P pour {source.name}: {ex.Message}");
+                return null;
+            }
+        }
+
+        private void SetupBlinkTargets(VrcBsAvatarManifest manifest)
+        {
+            _blinkRenderer = null;
+            _blinkIndices.Clear();
+            if (string.IsNullOrEmpty(manifest.blinkRendererPath) || manifest.blinkBlendShapeNames == null)
+                return;
+
+            var tr = transform.Find(manifest.blinkRendererPath);
+            if (tr == null) return;
+            var smr = tr.GetComponent<SkinnedMeshRenderer>();
+            if (smr == null || smr.sharedMesh == null) return;
+
+            foreach (var name in manifest.blinkBlendShapeNames)
+            {
+                int idx = smr.sharedMesh.GetBlendShapeIndex(name);
+                if (idx >= 0) _blinkIndices.Add(idx);
+            }
+
+            if (_blinkIndices.Count > 0)
+                _blinkRenderer = smr;
+        }
+
+        private void CacheRenderersAndMaterials()
+        {
+            _allRenderers.Clear();
+            _allMaterials.Clear();
+            var matSet = new HashSet<Material>();
+
+            foreach (var r in GetComponentsInChildren<Renderer>(true))
+            {
+                _allRenderers.Add(r);
+                foreach (var m in r.materials)
+                {
+                    if (m != null && matSet.Add(m))
+                        _allMaterials.Add(m);
+                }
+            }
+        }
+
+        private void LateUpdate()
+        {
+            var cfg = PluginConfig.Instance;
+            bool inMenu = _playerTransforms == null;
+            bool shouldShow = cfg == null || (cfg.Enabled && (!inMenu || cfg.ShowInMenu));
+
+            SetAvatarRenderersVisible(shouldShow);
+            if (!shouldShow) return;
+
+            if (!TryGetTrackingPose(out Vector3 headPos, out Quaternion headRot,
+                                    out Vector3 leftPos, out Quaternion leftRot,
+                                    out Vector3 rightPos, out Quaternion rightRot,
+                                    out bool handsTracked))
+            {
+                return;
+            }
+
+            LiveHeadHeight = headPos.y;
+            LiveHandDistance = handsTracked ? Vector3.Distance(leftPos, rightPos) : 0f;
+            IsFpfcOrIdleHands = !handsTracked;
+
+            // 1. Scale calibration (Height vs ArmSpan vs Manual) + Automatic Floor Leveling!
+            float scale = ComputeTargetScale(cfg);
+            AppliedScale = scale;
+            transform.localScale = Vector3.one * scale;
+
+            // Auto-level floor: compensates any root/sole offset so shoes/paws rest flush on y = 0.00m
+            float autoFloorY = -_avatarLowestFootY * scale;
+            float floorY = autoFloorY + (cfg != null ? cfg.FloorOffset : 0f);
+
+            // 2. Smooth body yaw from head
+            Vector3 headFwd = headRot * Vector3.forward;
+            headFwd.y = 0f;
+            if (headFwd.sqrMagnitude < 0.001f) headFwd = Vector3.forward;
+            headFwd.Normalize();
+
+            float targetYaw = Mathf.Atan2(headFwd.x, headFwd.z) * Mathf.Rad2Deg;
+            if (!_yawInitialized)
+            {
+                _smoothedBodyYaw = targetYaw;
+                _yawInitialized = true;
+            }
+            else
+            {
+                float yawDiff = Mathf.DeltaAngle(_smoothedBodyYaw, targetYaw);
+                float followSpeed = Mathf.Abs(yawDiff) > 35f ? 10f : 4.5f;
+                _smoothedBodyYaw = Mathf.LerpAngle(_smoothedBodyYaw, targetYaw, 1f - Mathf.Exp(-followSpeed * Time.deltaTime));
+            }
+
+            Quaternion bodyYawRot = Quaternion.Euler(0f, _smoothedBodyYaw, 0f);
+
+            // 3. Position avatar root on the floor beneath the player's head
+            _lastWorldHeadPos = headPos;
+            float refEyeH = cfg != null ? Mathf.Max(0.8f, cfg.CalibratedPlayerHeight) : 1.65f;
+            float headZ = cfg != null ? cfg.HeadZOffset : -0.04f;
+            Vector3 viewOffsetWorld = headRot * (_headToViewLocal * scale) - (bodyYawRot * Vector3.forward) * headZ;
+            Vector3 targetHeadWorld = headPos - viewOffsetWorld;
+            float crouchDelta = Mathf.Clamp(refEyeH - headPos.y, 0f, 0.85f);
+
+            Vector3 rootPos = new Vector3(targetHeadWorld.x, floorY, targetHeadWorld.z);
+            rootPos -= (bodyYawRot * Vector3.forward) * (0.04f + crouchDelta * 0.14f);
+
+            transform.position = rootPos;
+            transform.rotation = bodyYawRot;
+
+            // 4. Restore base rest local rotations on IK bones before solving
+            RestoreRestRotation(_hips);
+            RestoreRestRotation(_spine);
+            RestoreRestRotation(_chest);
+            RestoreRestRotation(_upperChest);
+            RestoreRestRotation(_neck);
+            RestoreRestRotation(_head);
+            RestoreRestRotation(_leftShoulder);
+            RestoreRestRotation(_leftUpperArm);
+            RestoreRestRotation(_leftLowerArm);
+            RestoreRestRotation(_leftHand);
+            RestoreRestRotation(_rightShoulder);
+            RestoreRestRotation(_rightUpperArm);
+            RestoreRestRotation(_rightLowerArm);
+            RestoreRestRotation(_rightHand);
+            RestoreRestRotation(_leftUpperLeg);
+            RestoreRestRotation(_leftLowerLeg);
+            RestoreRestRotation(_leftFoot);
+            RestoreRestRotation(_rightUpperLeg);
+            RestoreRestRotation(_rightLowerLeg);
+            RestoreRestRotation(_rightFoot);
+
+            // 5. Pelvis height & subtle torso lean (crouch-friendly for Beat Saber walls!)
+            if (_hips != null)
+            {
+                float targetHipY = Mathf.Max(0.25f * scale, _avatarHipHeight * scale - crouchDelta * 0.85f);
+                _hips.position = new Vector3(rootPos.x, floorY + targetHipY, rootPos.z);
+            }
+
+            float leanPitch = Mathf.Clamp(crouchDelta * 32f, 0f, 28f);
+            if (_spine != null)
+                _spine.rotation = Quaternion.AngleAxis(leanPitch * 0.55f, bodyYawRot * Vector3.right) * _spine.rotation;
+            if (_chest != null)
+                _chest.rotation = Quaternion.AngleAxis(leanPitch * 0.45f, bodyYawRot * Vector3.right) * _chest.rotation;
+
+            // 6. Neck & Head orientation + exact head position lock
+            if (_neck != null)
+                _neck.rotation = Quaternion.Slerp(bodyYawRot, headRot, 0.45f) * _neckRestOffset;
+            if (_head != null)
+            {
+                _head.rotation = headRot * _headRestOffset;
+                Vector3 headErr = targetHeadWorld - _head.position;
+                if (_hips != null)
+                {
+                    _hips.position += new Vector3(headErr.x * 0.85f, headErr.y * 0.9f, headErr.z * 0.85f);
+                }
+            }
+
+            // 7. Arm IK — if in FPFC / idle hands, use a natural relaxed A-pose + subtle breathing!
+            if (!handsTracked)
+            {
+                float breath = Mathf.Sin(Time.time * 1.8f) * 0.012f * scale;
+                Vector3 chestCenter = _chest != null ? _chest.position : (rootPos + Vector3.up * (1.22f * scale));
+                leftPos = chestCenter + bodyYawRot * new Vector3(-0.27f * scale, -0.44f * scale + breath, 0.06f * scale);
+                rightPos = chestCenter + bodyYawRot * new Vector3(0.27f * scale, -0.44f * scale + breath, 0.06f * scale);
+                // Relaxed palms facing inward, fingers pointing downward-forward
+                leftRot = Quaternion.LookRotation(bodyYawRot * new Vector3(-0.12f, -0.95f, 0.28f), bodyYawRot * Vector3.forward);
+                rightRot = Quaternion.LookRotation(bodyYawRot * new Vector3(0.12f, -0.95f, 0.28f), bodyYawRot * Vector3.forward);
+            }
+
+            float armScale = cfg != null ? Mathf.Clamp(cfg.ArmScaleMultiplier, 0.7f, 1.4f) : 1.0f;
+            if (_leftUpperArm != null) _leftUpperArm.localScale = Vector3.one * armScale;
+            if (_rightUpperArm != null) _rightUpperArm.localScale = Vector3.one * armScale;
+
+            Vector3 extraHandL = new Vector3(
+                cfg != null ? -cfg.HandSideOffset : 0f,
+                cfg != null ? cfg.HandUpOffset : 0f,
+                cfg != null ? cfg.HandForwardOffset : 0f);
+            Vector3 extraHandR = new Vector3(
+                cfg != null ? cfg.HandSideOffset : 0f,
+                cfg != null ? cfg.HandUpOffset : 0f,
+                cfg != null ? cfg.HandForwardOffset : 0f);
+
+            Vector3 leftTargetPos = leftPos + leftRot * (_manifest.leftHandOffset.ToVector3() + extraHandL);
+            Quaternion leftTargetRot = leftRot * Quaternion.Euler(_manifest.leftHandRotationEuler.ToVector3());
+
+            Vector3 rightTargetPos = rightPos + rightRot * (_manifest.rightHandOffset.ToVector3() + extraHandR);
+            Quaternion rightTargetRot = rightRot * Quaternion.Euler(_manifest.rightHandRotationEuler.ToVector3());
+
+            Vector3 leftElbowPole = rootPos + bodyYawRot * new Vector3(-0.65f * scale, 0.85f * scale, -0.55f * scale);
+            Vector3 rightElbowPole = rootPos + bodyYawRot * new Vector3(0.65f * scale, 0.85f * scale, -0.55f * scale);
+
+            float handRoll = cfg != null ? cfg.HandRollOffset : 0f;
+            float handPitch = cfg != null ? cfg.HandPitchOffset : 0f;
+
+            SolveTwoBoneIK(_leftUpperArm, _leftLowerArm, _leftHand, leftTargetPos, leftElbowPole);
+            if (_leftHand != null)
+                _leftHand.rotation = leftTargetRot * Quaternion.Euler(handPitch, 0f, handRoll) * _leftHandRestOffset;
+
+            SolveTwoBoneIK(_rightUpperArm, _rightLowerArm, _rightHand, rightTargetPos, rightElbowPole);
+            if (_rightHand != null)
+                _rightHand.rotation = rightTargetRot * Quaternion.Euler(handPitch, 0f, -handRoll) * _rightHandRestOffset;
+
+            // 8. Grounded procedural legs (plantigrade & furry digitigrade safe!)
+            Vector3 leftFootTarget = new Vector3(rootPos.x, floorY + _leftFootRestY * scale, rootPos.z)
+                                     + bodyYawRot * new Vector3(_leftFootRestX * scale, 0f, 0f);
+            Vector3 rightFootTarget = new Vector3(rootPos.x, floorY + _rightFootRestY * scale, rootPos.z)
+                                      + bodyYawRot * new Vector3(_rightFootRestX * scale, 0f, 0f);
+
+            Vector3 kneePoleL = leftFootTarget + bodyYawRot * new Vector3(-0.08f, 0.45f * scale, 0.65f);
+            Vector3 kneePoleR = rightFootTarget + bodyYawRot * new Vector3(0.08f, 0.45f * scale, 0.65f);
+
+            SolveTwoBoneIK(_leftUpperLeg, _leftLowerLeg, _leftFoot, leftFootTarget, kneePoleL);
+            SolveTwoBoneIK(_rightUpperLeg, _rightLowerLeg, _rightFoot, rightFootTarget, kneePoleR);
+
+            if (_leftFoot != null && !_manifest.isDigitigrade)
+                _leftFoot.rotation = bodyYawRot;
+            if (_rightFoot != null && !_manifest.isDigitigrade)
+                _rightFoot.rotation = bodyYawRot;
+
+            // 9. Natural Eye Blinking
+            if (cfg == null || cfg.EnableEyeBlink)
+                UpdateEyeBlink(Time.deltaTime);
+
+            // 10. Step VRChat PhysBones AFTER IK so ears/tail/fluff/clothes react to full motion!
+            if (_physBones != null)
+                _physBones.StepSimulation(Time.deltaTime);
+        }
+
+        private float ComputeTargetScale(PluginConfig cfg)
+        {
+            if (cfg == null) return 1.0f;
+            float manual = Mathf.Clamp(cfg.ManualScale, 0.4f, 2.5f);
+            string mode = cfg.CalibrationMode ?? "Height";
+
+            if (mode.Equals("ArmSpan", StringComparison.OrdinalIgnoreCase))
+            {
+                float ratio = Mathf.Clamp(cfg.CalibratedPlayerArmSpan / Mathf.Max(0.5f, _avatarArmSpan), 0.5f, 2.0f);
+                return ratio * manual;
+            }
+
+            if (mode.Equals("Height", StringComparison.OrdinalIgnoreCase) && cfg.AutoHeightScale)
+            {
+                float ratio = Mathf.Clamp(cfg.CalibratedPlayerHeight / Mathf.Max(0.5f, _avatarEyeHeight), 0.5f, 2.0f);
+                return ratio * manual;
+            }
+
+            return manual;
+        }
+
+        private bool TryGetTrackingPose(
+            out Vector3 headPos, out Quaternion headRot,
+            out Vector3 leftPos, out Quaternion leftRot,
+            out Vector3 rightPos, out Quaternion rightRot,
+            out bool handsTracked)
+        {
+            headPos = new Vector3(0f, 1.65f, 0f);
+            headRot = Quaternion.identity;
+            leftPos = Vector3.zero;
+            leftRot = Quaternion.identity;
+            rightPos = Vector3.zero;
+            rightRot = Quaternion.identity;
+            handsTracked = false;
+
+            // Priority 1: Beat Saber Gameplay PlayerTransforms
+            if (_playerTransforms != null)
+            {
+                headPos = _playerTransforms.headWorldPos;
+                headRot = _playerTransforms.headWorldRot;
+                leftPos = _playerTransforms.leftHandPseudoLocalPos;
+                leftRot = _playerTransforms.leftHandPseudoLocalRot;
+                rightPos = _playerTransforms.rightHandPseudoLocalPos;
+                rightRot = _playerTransforms.rightHandPseudoLocalRot;
+                handsTracked = AreHandsActive(headPos, leftPos, rightPos);
+                return true;
+            }
+
+            // Priority 2: Beat Saber MenuPlayerController transforms
+            if (_menuHead != null)
+            {
+                headPos = _menuHead.position;
+                headRot = _menuHead.rotation;
+                if (_menuLeftHand != null)
+                {
+                    leftPos = _menuLeftHand.position;
+                    leftRot = _menuLeftHand.rotation;
+                }
+                if (_menuRightHand != null)
+                {
+                    rightPos = _menuRightHand.position;
+                    rightRot = _menuRightHand.rotation;
+                }
+                handsTracked = AreHandsActive(headPos, leftPos, rightPos);
+                return true;
+            }
+
+            // Priority 3: Direct UnityEngine.XR fallback + Camera.main
+            bool hasAny = false;
+            if (TryReadXRNode(XRNode.Head, out Vector3 xrHp, out Quaternion xrHr))
+            {
+                headPos = xrHp;
+                headRot = xrHr;
+                hasAny = true;
+            }
+            else if (Camera.main != null)
+            {
+                headPos = Camera.main.transform.position;
+                headRot = Camera.main.transform.rotation;
+                hasAny = true;
+            }
+
+            bool okL = TryReadXRNode(XRNode.LeftHand, out Vector3 xrLp, out Quaternion xrLr);
+            bool okR = TryReadXRNode(XRNode.RightHand, out Vector3 xrRp, out Quaternion xrRr);
+            if (okL) { leftPos = xrLp; leftRot = xrLr; }
+            if (okR) { rightPos = xrRp; rightRot = xrRr; }
+            handsTracked = okL && okR && AreHandsActive(headPos, leftPos, rightPos);
+
+            return hasAny;
+        }
+
+        private static bool AreHandsActive(Vector3 headPos, Vector3 leftPos, Vector3 rightPos)
+        {
+            // In FPFC mode, hands are either at (0,0,0), stacked on top of each other, or glued directly inside the camera!
+            if (leftPos.sqrMagnitude < 0.001f && rightPos.sqrMagnitude < 0.001f)
+                return false;
+            if (Vector3.Distance(leftPos, rightPos) < 0.04f)
+                return false;
+            if (Vector3.Distance(leftPos, headPos) < 0.06f && Vector3.Distance(rightPos, headPos) < 0.06f)
+                return false;
+            return true;
+        }
+
+        private static bool TryReadXRNode(XRNode node, out Vector3 pos, out Quaternion rot)
+        {
+            pos = Vector3.zero;
+            rot = Quaternion.identity;
+            var dev = InputDevices.GetDeviceAtXRNode(node);
+            if (!dev.isValid) return false;
+            bool okP = dev.TryGetFeatureValue(CommonUsages.devicePosition, out pos);
+            bool okR = dev.TryGetFeatureValue(CommonUsages.deviceRotation, out rot);
+            return okP && okR;
+        }
+
+        private void RestoreRestRotation(Transform t)
+        {
+            if (t != null && _restLocalRots.TryGetValue(t, out Quaternion r))
+                t.localRotation = r;
+        }
+
+        private static void SolveTwoBoneIK(
+            Transform upper,
+            Transform lower,
+            Transform end,
+            Vector3 targetPos,
+            Vector3 polePos)
+        {
+            if (upper == null || lower == null || end == null) return;
+
+            Vector3 a = upper.position;
+            Vector3 b = lower.position;
+            Vector3 c = end.position;
+
+            float abLen = Vector3.Distance(a, b);
+            float bcLen = Vector3.Distance(b, c);
+            if (abLen < 0.001f || bcLen < 0.001f) return;
+
+            Vector3 at = targetPos - a;
+            float maxReach = (abLen + bcLen) * 0.999f;
+            float minReach = Mathf.Abs(abLen - bcLen) + 0.001f;
+            float dist = Mathf.Clamp(at.magnitude, minReach, maxReach);
+            if (at.sqrMagnitude < 0.00001f) return;
+
+            Vector3 atDir = at.normalized;
+
+            float cosAngleA = Mathf.Clamp(
+                (abLen * abLen + dist * dist - bcLen * bcLen) / (2f * abLen * dist),
+                -1f, 1f);
+            float angleA = Mathf.Acos(cosAngleA);
+
+            Vector3 poleDir = polePos - a;
+            Vector3 bendNormal = Vector3.Cross(atDir, poleDir);
+            if (bendNormal.sqrMagnitude < 0.0001f)
+                bendNormal = Vector3.Cross(atDir, Vector3.up);
+            if (bendNormal.sqrMagnitude < 0.0001f)
+                bendNormal = Vector3.right;
+            bendNormal.Normalize();
+
+            Vector3 bendDir = Vector3.Cross(bendNormal, atDir).normalized;
+            Vector3 desiredMidPos = a + (atDir * Mathf.Cos(angleA) + bendDir * Mathf.Sin(angleA)) * abLen;
+
+            Vector3 curUpperDir = (b - a).normalized;
+            Vector3 newUpperDir = (desiredMidPos - a).normalized;
+            if (curUpperDir.sqrMagnitude > 0.0001f && newUpperDir.sqrMagnitude > 0.0001f)
+            {
+                upper.rotation = Quaternion.FromToRotation(curUpperDir, newUpperDir) * upper.rotation;
+            }
+
+            Vector3 newB = lower.position;
+            Vector3 newC = end.position;
+            Vector3 curLowerDir = (newC - newB).normalized;
+            Vector3 newLowerDir = (targetPos - newB).normalized;
+            if (curLowerDir.sqrMagnitude > 0.0001f && newLowerDir.sqrMagnitude > 0.0001f)
+            {
+                lower.rotation = Quaternion.FromToRotation(curLowerDir, newLowerDir) * lower.rotation;
+            }
+        }
+
+        private void UpdateEyeBlink(float dt)
+        {
+            if (_blinkRenderer == null || _blinkIndices.Count == 0) return;
+
+            if (_blinkPhase < 0f)
+            {
+                _nextBlinkTimer -= dt;
+                if (_nextBlinkTimer <= 0f)
+                {
+                    _blinkPhase = 0f;
+                    _nextBlinkTimer = UnityEngine.Random.Range(2.4f, 5.8f);
+                }
+                return;
+            }
+
+            _blinkPhase += dt / 0.16f;
+            float weight;
+            if (_blinkPhase >= 1f)
+            {
+                _blinkPhase = -1f;
+                weight = 0f;
+            }
+            else
+            {
+                weight = Mathf.Sin(_blinkPhase * Mathf.PI) * 100f;
+            }
+
+            for (int i = 0; i < _blinkIndices.Count; i++)
+                _blinkRenderer.SetBlendShapeWeight(_blinkIndices[i], weight);
+        }
+
+        private void SetAvatarRenderersVisible(bool visible)
+        {
+            for (int i = 0; i < _allRenderers.Count; i++)
+            {
+                if (_allRenderers[i] != null && _allRenderers[i].enabled != visible)
+                    _allRenderers[i].enabled = visible;
+            }
+        }
+
+        private bool IsFirstPersonCamera(Camera cam)
+        {
+            if (cam == null) return false;
+            // Never hide the head on our dedicated 3D Menu Mirror camera!
+            if (cam.name == VrcAvatarMirror.MirrorCameraName) return false;
+
+            // 1. VR HMD main camera
+            if (cam == Camera.main || cam.stereoEnabled) return true;
+
+            // 2. Desktop / SmoothCamera / Camera2 First-Person camera (positioned near the player's head!)
+            Vector3 headAnchor = _head != null ? _head.position : _lastWorldHeadPos;
+            if (Vector3.Distance(cam.transform.position, headAnchor) < 0.45f)
+                return true;
+            if (Vector3.Distance(cam.transform.position, _lastWorldHeadPos) < 0.45f)
+                return true;
+
+            string camName = cam.name ?? "";
+            if (camName.IndexOf("SmoothCamera", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                camName.IndexOf("FirstPerson", StringComparison.OrdinalIgnoreCase) >= 0)
+            {
+                return true;
+            }
+
+            return false;
+        }
+
+        private void OnCameraPreCull(Camera cam)
+        {
+            if (cam == null) return;
+            var cfg = PluginConfig.Instance;
+            if (cfg == null || !cfg.Enabled) return;
+
+            if (!IsFirstPersonCamera(cam)) return;
+
+            if (!cfg.VisibleInFirstPerson)
+            {
+                SetAvatarRenderersVisible(false);
+                _headHiddenForCamera = true;
+                return;
+            }
+
+            if (!cfg.HideHeadInFirstPerson) return;
+
+            _headHiddenForCamera = true;
+
+            // 1. Swap shared Body meshes to their clean Headless 1st-person mesh (0% head/snout/inside-of-head!)
+            for (int i = 0; i < _fpMeshSwaps.Count; i++)
+            {
+                var swap = _fpMeshSwaps[i];
+                if (swap.renderer != null && swap.headlessMesh != null)
+                    swap.renderer.sharedMesh = swap.headlessMesh;
+            }
+
+            // 2. Hide all separate head-only renderers (hair, visor, glasses, eyes, eyelashes)
+            for (int i = 0; i < _fpHiddenRenderers.Count; i++)
+            {
+                var r = _fpHiddenRenderers[i];
+                if (r == null) continue;
+                _fpHiddenRenderersSavedEnabled[i] = r.enabled;
+                r.enabled = false;
+            }
+
+            // 3. Fallback bone collapse only if no headless mesh could be built (e.g. non-readable mesh)
+            if (_fpMeshSwaps.Count == 0)
+            {
+                for (int i = 0; i < _fpHiddenBones.Count; i++)
+                {
+                    var b = _fpHiddenBones[i];
+                    if (b == null) continue;
+                    _fpHiddenBonesSavedScales[i] = b.localScale;
+                    b.localScale = Vector3.zero;
+                }
+            }
+        }
+
+        private void OnCameraPostRender(Camera cam)
+        {
+            if (!_headHiddenForCamera) return;
+            RestoreHeadAfterCamera();
+        }
+
+        private void RestoreHeadAfterCamera()
+        {
+            if (!_headHiddenForCamera) return;
+            _headHiddenForCamera = false;
+
+            var cfg = PluginConfig.Instance;
+            if (cfg != null && !cfg.VisibleInFirstPerson && cfg.Enabled)
+            {
+                SetAvatarRenderersVisible(true);
+            }
+
+            for (int i = 0; i < _fpMeshSwaps.Count; i++)
+            {
+                var swap = _fpMeshSwaps[i];
+                if (swap.renderer != null && swap.fullMesh != null)
+                    swap.renderer.sharedMesh = swap.fullMesh;
+            }
+
+            if (_fpMeshSwaps.Count == 0)
+            {
+                for (int i = 0; i < _fpHiddenBones.Count; i++)
+                {
+                    if (_fpHiddenBones[i] != null)
+                        _fpHiddenBones[i].localScale = _fpHiddenBonesSavedScales[i];
+                }
+            }
+
+            for (int i = 0; i < _fpHiddenRenderers.Count; i++)
+            {
+                if (_fpHiddenRenderers[i] != null)
+                    _fpHiddenRenderers[i].enabled = _fpHiddenRenderersSavedEnabled[i];
+            }
+        }
+    }
+}

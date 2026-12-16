@@ -1,0 +1,59 @@
+using System.Runtime.CompilerServices;
+using IPA.Config.Stores;
+
+[assembly: InternalsVisibleTo(GeneratedStore.AssemblyVisibilityTarget)]
+
+namespace VRC2BeatSaber.Configuration
+{
+    public class PluginConfig
+    {
+        public static PluginConfig Instance { get; set; }
+
+        public virtual bool Enabled { get; set; } = true;
+        public virtual string SelectedAvatarFile { get; set; } = "";
+
+        // Mutual exclusion with CustomAvatars mod
+        public virtual bool AutoToggleCustomAvatars { get; set; } = true;
+
+        // Visibility & Camera2
+        public virtual bool VisibleInFirstPerson { get; set; } = true;
+        public virtual bool HideHeadInFirstPerson { get; set; } = true;
+        public virtual bool ShowInMenu { get; set; } = true;
+        public virtual bool ShowMenuMirrorPreview { get; set; } = false;
+
+        // Scale & Calibration (Height / ArmSpan / Manual - no FBT needed!)
+        // CalibrationMode: "Height", "ArmSpan", "Manual"
+        public virtual string CalibrationMode { get; set; } = "Height";
+        public virtual bool AutoHeightScale { get; set; } = true;
+        public virtual float CalibratedPlayerHeight { get; set; } = 1.65f;
+        public virtual float CalibratedPlayerArmSpan { get; set; } = 1.55f;
+        public virtual float ManualScale { get; set; } = 1.0f;
+        public virtual float ArmScaleMultiplier { get; set; } = 1.0f;
+        public virtual float FloorOffset { get; set; } = 0.0f;
+        public virtual float HeadZOffset { get; set; } = -0.04f;
+        public virtual float HandForwardOffset { get; set; } = 0.0f;
+        public virtual float HandUpOffset { get; set; } = 0.0f;
+        public virtual float HandSideOffset { get; set; } = 0.0f;
+        public virtual float HandRollOffset { get; set; } = 0.0f;
+        public virtual float HandPitchOffset { get; set; } = 0.0f;
+
+        // Microphone LipSync (mouth moves when talking!)
+        public virtual bool EnableLipSync { get; set; } = true;
+        public virtual string MicrophoneDevice { get; set; } = "";
+        public virtual float LipSyncSensitivity { get; set; } = 2.2f;
+        public virtual float LipSyncThreshold { get; set; } = 0.012f;
+
+        // PhysBones (full-body furry secondary motion)
+        public virtual bool EnablePhysBones { get; set; } = true;
+        public virtual float PhysBoneIntensity { get; set; } = 1.0f;
+        public virtual float PhysBoneGravityScale { get; set; } = 1.0f;
+        public virtual bool EnableColliders { get; set; } = true;
+
+        // Visuals (VRCBS/BeatSaberToon runtime tweak)
+        public virtual float AvatarBrightness { get; set; } = 1.0f;
+        public virtual float AvatarBloom { get; set; } = 0.0f;
+        public virtual bool EnableEyeBlink { get; set; } = true;
+
+        public virtual void Changed() { }
+    }
+}
