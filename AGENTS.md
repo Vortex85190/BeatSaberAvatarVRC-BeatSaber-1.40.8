@@ -6,6 +6,18 @@ description: Operating manual for AI coding agents working on VRC2BeatSaber (Uni
 
 > **The chat is temporary; `specs/` is permanent.** Treat `specs/` as the single source of truth for requirements, contracts, and acceptance criteria.
 
+## 0. Project Mission (Read First)
+
+**Goal**: Bring an avatar **originally optimized for VRChat** (furry avatar, VRChat shaders, full-body `VRCPhysBone` & colliders) cleanly into **Beat Saber 1.40.8**, with maximum VR performance and visual fidelity.
+
+- **What matters most**:
+  1. **Faithful VRChat Physics** across the entire body (tail, ears, fluff, cheeks, hair, clothing, bags/belts) — including **in-game tail controls** (adjustable tail rest position/angle + customizable repeating automatic tail wagging layered smoothly with PhysBones).
+  2. **Clean VR Visuals & High FPS**: Automatic conversion of heavy VRChat shaders (Poiyomi/lilToon/Standard) to lightweight Beat Saber Toon shaders, clean headless 1st-person view (VR HMD + PC camera), full head in 3rd-person Camera2 and the 3D Menu Mirror.
+  3. **Simple, Practical VR Body & Calibration**: Lightweight 3-point VR tracking (no FBT required), automatic floor leveling, timed height/T-pose calibration, and optional saber-aligned closed hands.
+- **Explicit Non-Goals (Keep Scope Lean)**:
+  - **No complex hand gesture systems / VRChat FX hand animations / finger tracking** — hands only need simple static/relaxed saber grip alignment, never complex VRChat hand pose layers.
+  - **No Full-Body Tracking (FBT)** complexity for now — prioritize rock-solid 90–144 Hz VR FPS.
+
 ## 1. Executable Commands (Run First)
 
 All scripts run in Windows PowerShell 5.1 from `C:\Users\megab\VRC2BeatSaber\`:

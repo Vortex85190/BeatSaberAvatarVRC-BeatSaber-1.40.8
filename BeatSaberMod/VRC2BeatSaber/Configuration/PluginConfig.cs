@@ -52,6 +52,14 @@ namespace VRC2BeatSaber.Configuration
         public virtual float PhysBoneGravityScale { get; set; } = 1.0f;
         public virtual bool EnableColliders { get; set; } = true;
 
+        // Tail Position & Repeating Automatic Wag (layered with PhysBones!)
+        public virtual float TailPitchOffset { get; set; } = 0.0f;
+        public virtual float TailYawOffset { get; set; } = 0.0f;
+        public virtual bool EnableTailWag { get; set; } = true;
+        public virtual float TailWagSpeed { get; set; } = 1.2f;
+        public virtual float TailWagAmplitude { get; set; } = 16.0f;
+        public virtual float TailWagVertical { get; set; } = 4.0f;
+
         // Visuals (VRCBS/BeatSaberToon runtime tweak)
         public virtual float AvatarBrightness { get; set; } = 1.0f;
         public virtual float AvatarBloom { get; set; } = 0.0f;

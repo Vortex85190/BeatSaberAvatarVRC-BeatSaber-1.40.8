@@ -143,6 +143,12 @@ namespace VRC2BeatSaber.UI
             NotifyPropertyChanged(nameof(AlignPalmToSaber));
             NotifyPropertyChanged(nameof(CloseHandsOnSabers));
             NotifyPropertyChanged(nameof(FingerGripStrength));
+            NotifyPropertyChanged(nameof(TailPitchOffset));
+            NotifyPropertyChanged(nameof(TailYawOffset));
+            NotifyPropertyChanged(nameof(EnableTailWag));
+            NotifyPropertyChanged(nameof(TailWagSpeed));
+            NotifyPropertyChanged(nameof(TailWagAmplitude));
+            NotifyPropertyChanged(nameof(TailWagVertical));
             NotifyPropertyChanged(nameof(CalibrationLiveText));
             NotifyPropertyChanged(nameof(CalibrationFeedback));
             NotifyPropertyChanged(nameof(ShowMenuMirrorPreview));
@@ -473,6 +479,48 @@ namespace VRC2BeatSaber.UI
         {
             get => PluginConfig.Instance.EnableColliders;
             set { PluginConfig.Instance.EnableColliders = value; PluginConfig.Instance.Changed(); }
+        }
+
+        [UIValue("TailPitchOffset")]
+        public float TailPitchOffset
+        {
+            get => PluginConfig.Instance.TailPitchOffset;
+            set { PluginConfig.Instance.TailPitchOffset = value; PluginConfig.Instance.Changed(); }
+        }
+
+        [UIValue("TailYawOffset")]
+        public float TailYawOffset
+        {
+            get => PluginConfig.Instance.TailYawOffset;
+            set { PluginConfig.Instance.TailYawOffset = value; PluginConfig.Instance.Changed(); }
+        }
+
+        [UIValue("EnableTailWag")]
+        public bool EnableTailWag
+        {
+            get => PluginConfig.Instance.EnableTailWag;
+            set { PluginConfig.Instance.EnableTailWag = value; PluginConfig.Instance.Changed(); }
+        }
+
+        [UIValue("TailWagSpeed")]
+        public float TailWagSpeed
+        {
+            get => PluginConfig.Instance.TailWagSpeed;
+            set { PluginConfig.Instance.TailWagSpeed = value; PluginConfig.Instance.Changed(); }
+        }
+
+        [UIValue("TailWagAmplitude")]
+        public float TailWagAmplitude
+        {
+            get => PluginConfig.Instance.TailWagAmplitude;
+            set { PluginConfig.Instance.TailWagAmplitude = value; PluginConfig.Instance.Changed(); }
+        }
+
+        [UIValue("TailWagVertical")]
+        public float TailWagVertical
+        {
+            get => PluginConfig.Instance.TailWagVertical;
+            set { PluginConfig.Instance.TailWagVertical = value; PluginConfig.Instance.Changed(); }
         }
 
         [UIValue("VisibleInFirstPerson")]

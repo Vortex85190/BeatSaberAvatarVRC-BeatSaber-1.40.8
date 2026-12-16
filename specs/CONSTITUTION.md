@@ -21,7 +21,8 @@ Non-negotiable architectural principles governing all specifications, designs, a
 - Menu-only visuals (3D Mirror `RenderTexture`, Miniature T-Pose Pedestal) MUST disable completely during gameplay (`0 FPS` gameplay overhead).
 
 ## 5. Furry & Full-Body VRChat Avatar First-Class Support
-- Full-body secondary motion (`VRCPhysBone` + `VRCPhysBoneCollider` on ears, tail, cheeks, fluff, wings, clothing, belts, bags) is a core requirement, not an afterthought.
+- **Core Mission**: Import an avatar originally optimized for VRChat into Beat Saber 1.40.8 without needing complex VRChat hand gestures/finger tracking, while **faithfully preserving full-body VRChat physics** (`VRCPhysBone` + `VRCPhysBoneCollider` on tail, ears, cheeks, fluff, wings, clothing, belts, bags).
+- **Tail Expressiveness**: The tail is a first-class feature — its rest position (pitch/yaw) and automatic repeating wagging (speed, amplitude, vertical motion) MUST be adjustable live in-game and layer smoothly underneath PhysBones secondary physics.
 - Single-mesh furry bodies (shared Body+Head+Snout mesh) MUST render cleanly headless in VR HMD AND PC 1st-person cameras while preserving full heads in 3rd-person Camera2 and the 3D Menu Mirror.
 - 3-point VR tracking (Head + Left/Right Hands, no FBT required) MUST support both plantigrade and digitigrade legs, plus relaxed idle pose in FPFC.
 

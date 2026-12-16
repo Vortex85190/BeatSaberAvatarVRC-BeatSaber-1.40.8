@@ -28,9 +28,11 @@
 - **WHEN** any 1st-person camera renders — including VR HMD (`Camera.main` / `stereoEnabled`) AND PC 1st-person cameras (`SmoothCamera`, `Camera2 FirstPerson`, or any camera within `0.45m` of the avatar's head) — **THE SYSTEM SHALL** swap to `headlessMesh` and hide head-only renderers in `Camera.onPreCull`, then restore full meshes and renderers in `Camera.onPostRender`.
 - **WHEN** a 3rd-person camera (`> 0.45m` from head) OR `VRC2BS_MirrorCamera` renders, **THE SYSTEM SHALL** render the complete avatar including full head, ears, visor, and LipSync mouth.
 
-### R5. Full-Body VRChat PhysBones Runtime Engine
+### R5. Full-Body VRChat PhysBones Runtime Engine, Tail Position & Repeating Auto-Wag
 - **THE SYSTEM SHALL** execute `VrcPhysBoneSimulator.StepSimulation(dt)` strictly after IK in `LateUpdate` with zero per-frame GC allocations.
 - **THE SYSTEM SHALL** simulate `pull`, `spring`, `stiffness`, `immobile` (with teleport guard), `gravity` + `gravityFalloff`, `endpointPosition`, `multiChildType`, angle limits (`limitType`, `maxAngleX`), and `VRCPhysBoneCollider` (Sphere, Capsule, Plane, `insideBounds`) across all body chains (ears, tail, cheeks, fluff, wings, clothing).
+- **WHEN** `manifest.physBones` lacks a tail chain (or ear/cheekfluff chains), **THE SYSTEM SHALL** auto-discover them on the main skeleton (`Tail Root`/`Tail`, `Ear*`, `cheekfluff*`) at runtime so furry physics and tail controls work without requiring a Unity re-export.
+- **THE SYSTEM SHALL** apply in-game `TailPitchOffset` (`-60°..+60°`) and `TailYawOffset` (`-60°..+60°`) to the tail base and, **WHEN** `EnableTailWag` is true, apply a smooth repeating traveling-wave wag (`TailWagSpeed`, `TailWagAmplitude`, `TailWagVertical`) across all tail segments BEFORE Verlet physics integration so PhysBones inertia and bounce layer naturally on top.
 
 ### R6. Microphone LipSync & Eye Blinking
 - **WHEN** `EnableLipSync` is true, **THE SYSTEM SHALL** stream audio from the selected `UnityEngine.Microphone` device (16 kHz ring buffer) and map RMS + Zero-Crossing Rate smoothly onto `vrc.v_aa`, `vrc.v_oh`, `vrc.v_ou`, `vrc.v_ih`, `vrc.v_e`, `vrc.v_ch`, `vrc.v_ss` (or rotate the `Jaw` bone if no visemes exist).

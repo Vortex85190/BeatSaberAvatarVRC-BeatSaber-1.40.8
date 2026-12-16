@@ -82,6 +82,13 @@
         <slider-setting text="Gravité PhysBones" value="PhysBoneGravityScale" min="0" max="2" increment="0.1" apply-on-change="true" />
         <toggle-setting text="Colliders PhysBones" value="EnableColliders" apply-on-change="true" />
 
+        <slider-setting text="Position Queue : Hauteur / Inclinaison (°)" value="TailPitchOffset" min="-60" max="60" increment="2" apply-on-change="true" />
+        <slider-setting text="Position Queue : Gauche / Droite (°)" value="TailYawOffset" min="-60" max="60" increment="2" apply-on-change="true" />
+        <toggle-setting text="Ondulation automatique de la queue" value="EnableTailWag" apply-on-change="true" />
+        <slider-setting text="Vitesse ondulation queue (Hz)" value="TailWagSpeed" min="0.2" max="4.0" increment="0.1" apply-on-change="true" />
+        <slider-setting text="Amplitude ondulation queue (°)" value="TailWagAmplitude" min="0" max="45" increment="1" apply-on-change="true" />
+        <slider-setting text="Rebond vertical ondulation (°)" value="TailWagVertical" min="0" max="25" increment="1" apply-on-change="true" />
+
         <toggle-setting text="Visible en 1ère personne (corps)" value="VisibleInFirstPerson" apply-on-change="true" />
         <toggle-setting text="Masquer tête/museau en 1ère pers. (visible Camera2)" value="HideHeadInFirstPerson" apply-on-change="true" />
         <toggle-setting text="Afficher dans le menu" value="ShowInMenu" apply-on-change="true" />

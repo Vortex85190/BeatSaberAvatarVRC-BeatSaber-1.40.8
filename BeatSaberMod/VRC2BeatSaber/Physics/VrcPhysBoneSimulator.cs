@@ -37,6 +37,8 @@ namespace VRC2BeatSaber.Physics
             public Quaternion restLocalRot;
             public Vector3 restLocalPos;
             public Vector3 restBoneDirLocal; // Direction from this bone to its child (or endpoint) in local space
+            public Vector3 localYawAxis;     // Avatar Up axis expressed in bone local space
+            public Vector3 localPitchAxis;   // Avatar Right axis expressed in bone local space
             public float boneLength;
 
             public Vector3 curTipWorld;
@@ -48,6 +50,7 @@ namespace VRC2BeatSaber.Physics
         private class RuntimeChain
         {
             public VrcBsPhysBoneData config;
+            public bool isTail;
             public List<BoneNode> nodes = new List<BoneNode>();
             public List<RuntimeCollider> colliders = new List<RuntimeCollider>();
         }
@@ -55,22 +58,22 @@ namespace VRC2BeatSaber.Physics
         private readonly List<RuntimeCollider> _allColliders = new List<RuntimeCollider>();
         private readonly List<RuntimeChain> _chains = new List<RuntimeChain>();
         private bool _isBuilt;
+        private float _wagPhase;
 
         public int ActiveChainCount => _chains.Count;
         public int ActiveBoneCount { get; private set; }
+        public bool HasTailChain { get; private set; }
 
         public void Initialize(VrcBsAvatarManifest manifest)
         {
             _allColliders.Clear();
             _chains.Clear();
             ActiveBoneCount = 0;
+            HasTailChain = false;
             _isBuilt = false;
 
-            if (manifest == null || manifest.physBones == null || manifest.physBones.Count == 0)
-                return;
-
             // 1. Resolve all colliders
-            if (manifest.colliders != null)
+            if (manifest != null && manifest.colliders != null)
             {
                 foreach (var c in manifest.colliders)
                 {
@@ -94,15 +97,20 @@ namespace VRC2BeatSaber.Physics
 
             // Collect all PhysBone roots to honor ignoreOtherPhysBones
             var allPhysBoneRoots = new HashSet<Transform>();
-            foreach (var pb in manifest.physBones)
+            var physList = manifest?.physBones != null
+                ? new List<VrcBsPhysBoneData>(manifest.physBones)
+                : new List<VrcBsPhysBoneData>();
+
+            foreach (var pb in physList)
             {
                 if (string.IsNullOrEmpty(pb.rootTransformPath)) continue;
                 Transform rt = transform.Find(pb.rootTransformPath);
                 if (rt != null) allPhysBoneRoots.Add(rt);
             }
 
-            // 2. Build chains
-            foreach (var pb in manifest.physBones)
+            // 2. Build chains from manifest
+            var coveredTransforms = new HashSet<Transform>();
+            foreach (var pb in physList)
             {
                 if (string.IsNullOrEmpty(pb.rootTransformPath)) continue;
                 Transform rootTr = transform.Find(pb.rootTransformPath);
@@ -119,7 +127,8 @@ namespace VRC2BeatSaber.Physics
                     }
                 }
 
-                var chain = new RuntimeChain { config = pb };
+                bool isTail = IsTailName(pb.name) || IsTailName(pb.rootTransformPath) || IsTailName(rootTr.name);
+                var chain = new RuntimeChain { config = pb, isTail = isTail };
 
                 if (pb.colliderIndices != null)
                 {
@@ -136,10 +145,125 @@ namespace VRC2BeatSaber.Physics
                 {
                     _chains.Add(chain);
                     ActiveBoneCount += chain.nodes.Count;
+                    if (isTail) HasTailChain = true;
+                    foreach (var n in chain.nodes) coveredTransforms.Add(n.transform);
                 }
             }
 
+            // 3. Runtime Furry Physics Fallback:
+            //    If the bundle didn't export a tail (or ears / cheekfluff) PhysBone chain yet,
+            //    auto-discover them directly on the skeleton so tail controls, wagging, and furry physics ALWAYS work!
+            DiscoverFallbackFurryChains(coveredTransforms, allPhysBoneRoots);
+
             _isBuilt = _chains.Count > 0;
+        }
+
+        private void DiscoverFallbackFurryChains(HashSet<Transform> covered, HashSet<Transform> allPhysBoneRoots)
+        {
+            var candidates = new List<(Transform root, bool isTail, VrcBsPhysBoneData cfg)>();
+
+            // Scan skeleton for uncovered Tail, Ear, and CheekFluff root chains
+            foreach (var tr in GetComponentsInChildren<Transform>(true))
+            {
+                if (tr == transform || tr.childCount == 0) continue;
+                if (covered.Contains(tr) || allPhysBoneRoots.Contains(tr)) continue;
+                // Skip secondary/clothing armatures (only simulate main body furry bones)
+                if (IsInsideSecondaryArmature(tr)) continue;
+
+                string lower = tr.name.ToLowerInvariant();
+                // Skip if parent already matches the same furry category (we want the root of the chain!)
+                string parentLower = tr.parent != null ? tr.parent.name.ToLowerInvariant() : "";
+
+                if (!HasTailChain && IsTailName(lower) && !IsTailName(parentLower))
+                {
+                    // Prefer the bone that actually has child tail segments (e.g. Tail Root or Tail)
+                    candidates.Add((tr, true, new VrcBsPhysBoneData
+                    {
+                        name = tr.name,
+                        source = "AutoTail",
+                        pull = 0.18f,
+                        spring = 0.65f,
+                        stiffness = 0.22f,
+                        gravity = 0.04f,
+                        gravityFalloff = 0.3f,
+                        immobile = 0.30f,
+                        limitType = 1,
+                        maxAngleX = 60f,
+                        radius = 0.04f,
+                        endpointPosition = new Vec3Data(0f, 0.08f, 0f)
+                    }));
+                }
+                else if (lower.Contains("ear") && !lower.Contains("ring") && !lower.Contains("wear") && !parentLower.Contains("ear"))
+                {
+                    candidates.Add((tr, false, new VrcBsPhysBoneData
+                    {
+                        name = tr.name,
+                        source = "AutoEar",
+                        pull = 0.22f,
+                        spring = 0.72f,
+                        stiffness = 0.25f,
+                        gravity = 0.02f,
+                        immobile = 0.45f,
+                        limitType = 1,
+                        maxAngleX = 35f,
+                        radius = 0.03f,
+                        endpointPosition = new Vec3Data(0f, 0.06f, 0f)
+                    }));
+                }
+                else if ((lower.Contains("cheekfluff") || lower.Contains("fluff")) && !parentLower.Contains("fluff"))
+                {
+                    candidates.Add((tr, false, new VrcBsPhysBoneData
+                    {
+                        name = tr.name,
+                        source = "AutoFluff",
+                        pull = 0.24f,
+                        spring = 0.68f,
+                        stiffness = 0.20f,
+                        gravity = 0.02f,
+                        immobile = 0.55f,
+                        limitType = 1,
+                        maxAngleX = 28f,
+                        radius = 0.025f,
+                        endpointPosition = new Vec3Data(0f, 0.05f, 0f)
+                    }));
+                }
+            }
+
+            foreach (var (root, isTail, cfg) in candidates)
+            {
+                if (isTail && HasTailChain) continue;
+                if (covered.Contains(root)) continue;
+
+                var chain = new RuntimeChain { config = cfg, isTail = isTail };
+                BuildChainRecursive(root, root, cfg, new HashSet<Transform>(), allPhysBoneRoots, chain.nodes);
+                if (chain.nodes.Count > 0)
+                {
+                    _chains.Add(chain);
+                    ActiveBoneCount += chain.nodes.Count;
+                    if (isTail) HasTailChain = true;
+                    foreach (var n in chain.nodes) covered.Add(n.transform);
+                }
+            }
+        }
+
+        private bool IsInsideSecondaryArmature(Transform tr)
+        {
+            Transform cur = tr.parent;
+            while (cur != null && cur != transform)
+            {
+                string l = cur.name.ToLowerInvariant();
+                if (l.Contains("ultra") || (l.Contains("armature") && cur.parent != transform))
+                    return true;
+                cur = cur.parent;
+            }
+            return false;
+        }
+
+        private static bool IsTailName(string name)
+        {
+            if (string.IsNullOrEmpty(name)) return false;
+            string l = name.ToLowerInvariant();
+            return l.Contains("tail") || l.Contains("queue");
         }
 
         private void BuildChainRecursive(
@@ -218,6 +342,8 @@ namespace VRC2BeatSaber.Physics
 
             if (createNode)
             {
+                Vector3 yawLocal = current.InverseTransformDirection(transform.up);
+                Vector3 pitchLocal = current.InverseTransformDirection(transform.right);
                 var node = new BoneNode
                 {
                     transform = current,
@@ -225,6 +351,8 @@ namespace VRC2BeatSaber.Physics
                     restLocalRot = current.localRotation,
                     restLocalPos = current.localPosition,
                     restBoneDirLocal = localDir,
+                    localYawAxis = yawLocal.sqrMagnitude > 0.0001f ? yawLocal.normalized : Vector3.up,
+                    localPitchAxis = pitchLocal.sqrMagnitude > 0.0001f ? pitchLocal.normalized : Vector3.right,
                     boneLength = len,
                     initialized = false
                 };
@@ -261,27 +389,29 @@ namespace VRC2BeatSaber.Physics
             if (!_isBuilt) return;
 
             var cfg = PluginConfig.Instance;
-            if (cfg != null && !cfg.EnablePhysBones)
-            {
-                ResetPose();
-                return;
-            }
+            float dt = Mathf.Clamp(deltaTime, 0.001f, 0.04f);
 
+            // Advance repeating tail wag oscillator cleanly (wrapped to 2π for infinite precision)
+            float wagSpeed = cfg != null ? Mathf.Clamp(cfg.TailWagSpeed, 0.1f, 5.0f) : 1.2f;
+            _wagPhase += dt * wagSpeed * Mathf.PI * 2f;
+            if (_wagPhase > Mathf.PI * 200f) _wagPhase -= Mathf.PI * 200f;
+
+            bool physEnabled = cfg == null || cfg.EnablePhysBones;
             float intensity = cfg != null ? Mathf.Clamp(cfg.PhysBoneIntensity, 0f, 2f) : 1f;
             float gravityScale = cfg != null ? Mathf.Clamp(cfg.PhysBoneGravityScale, 0f, 2.5f) : 1f;
             bool useColliders = cfg == null || cfg.EnableColliders;
 
-            if (intensity <= 0.001f)
-            {
-                ResetPose();
-                return;
-            }
+            bool wagEnabled = cfg != null && cfg.EnableTailWag;
+            float tailPitch = cfg != null ? Mathf.Clamp(cfg.TailPitchOffset, -65f, 65f) : 0f;
+            float tailYaw = cfg != null ? Mathf.Clamp(cfg.TailYawOffset, -65f, 65f) : 0f;
+            float wagAmp = cfg != null ? Mathf.Clamp(cfg.TailWagAmplitude, 0f, 45f) : 16f;
+            float wagVert = cfg != null ? Mathf.Clamp(cfg.TailWagVertical, 0f, 25f) : 4f;
 
-            float dt = Mathf.Clamp(deltaTime, 0.001f, 0.04f);
-            float dtNorm = dt * 60f; // Normalize physics coefficients around 60Hz reference
+            bool runVerlet = physEnabled && intensity > 0.001f;
+            float dtNorm = dt * 60f;
 
             // Update world collider transforms once per frame
-            if (useColliders && _allColliders.Count > 0)
+            if (runVerlet && useColliders && _allColliders.Count > 0)
             {
                 for (int i = 0; i < _allColliders.Count; i++)
                 {
@@ -295,12 +425,13 @@ namespace VRC2BeatSaber.Physics
                 }
             }
 
-            // Simulate each PhysBone chain
+            // Simulate each PhysBone chain (with Tail Position & Auto-Wag layered cleanly underneath Verlet physics!)
             for (int c = 0; c < _chains.Count; c++)
             {
                 var chain = _chains[c];
                 var pb = chain.config;
                 var nodes = chain.nodes;
+                int nodeCount = nodes.Count;
 
                 float pull = Mathf.Clamp01(pb.pull);
                 float spring = Mathf.Clamp01(pb.spring) * intensity;
@@ -308,17 +439,59 @@ namespace VRC2BeatSaber.Physics
                 float immobile = Mathf.Clamp01(pb.immobile);
                 float gravity = pb.gravity * gravityScale * intensity;
 
-                // Convert VRC spring/pull into stable frame-rate independent Verlet damping & return force
                 float damping = Mathf.Clamp01(Mathf.Lerp(0.08f, 0.92f, spring));
                 float pullFactor = 1f - Mathf.Pow(1f - Mathf.Clamp(pull * 0.45f + stiffness * 0.25f, 0.02f, 0.92f), dtNorm);
 
-                for (int i = 0; i < nodes.Count; i++)
+                // Normalize traveling-wave amplitude across multi-segment tails (e.g. 9 segments -> smooth S-curve)
+                float tailSegScale = chain.isTail ? (1f / Mathf.Max(1f, nodeCount * 0.32f)) : 1f;
+
+                for (int i = 0; i < nodeCount; i++)
                 {
                     var n = nodes[i];
                     if (n.transform == null || n.parent == null) continue;
 
-                    // Restore base rest rotation first so rest world direction is exact
-                    n.transform.localRotation = n.restLocalRot;
+                    // Compute target rest local rotation (including Tail Position & Repeating Auto-Wag if tail!)
+                    Quaternion targetRestLocal = n.restLocalRot;
+                    if (chain.isTail)
+                    {
+                        float pitchDeg = 0f;
+                        float yawDeg = 0f;
+
+                        // Distribute user base tail position smoothly across the first 2 root segments
+                        if (i == 0)
+                        {
+                            pitchDeg += tailPitch * 0.70f;
+                            yawDeg += tailYaw * 0.70f;
+                        }
+                        else if (i == 1)
+                        {
+                            pitchDeg += tailPitch * 0.30f;
+                            yawDeg += tailYaw * 0.30f;
+                        }
+
+                        // Repeating traveling-wave furry tail wag!
+                        if (wagEnabled && (wagAmp > 0.01f || wagVert > 0.01f))
+                        {
+                            float phase = _wagPhase - i * 0.55f;
+                            float w = Mathf.Lerp(0.55f, 1.15f, nodeCount > 1 ? (float)i / (nodeCount - 1) : 1f) * tailSegScale;
+                            yawDeg += Mathf.Sin(phase) * wagAmp * w;
+                            pitchDeg += Mathf.Sin(phase * 2f) * wagVert * w;
+                        }
+
+                        if (Mathf.Abs(yawDeg) > 0.001f)
+                            targetRestLocal = targetRestLocal * Quaternion.AngleAxis(yawDeg, n.localYawAxis);
+                        if (Mathf.Abs(pitchDeg) > 0.001f)
+                            targetRestLocal = targetRestLocal * Quaternion.AngleAxis(pitchDeg, n.localPitchAxis);
+                    }
+
+                    // Apply animated rest rotation
+                    n.transform.localRotation = targetRestLocal;
+
+                    if (!runVerlet)
+                    {
+                        n.initialized = false;
+                        continue;
+                    }
 
                     Vector3 boneOrigin = n.transform.position;
                     float worldScale = Mathf.Max(0.001f, n.transform.lossyScale.y);
