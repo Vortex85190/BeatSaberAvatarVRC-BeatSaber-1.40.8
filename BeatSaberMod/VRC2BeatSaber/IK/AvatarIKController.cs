@@ -34,9 +34,23 @@ namespace VRC2BeatSaber.IK
         private readonly Dictionary<Transform, Quaternion> _restLocalRots = new Dictionary<Transform, Quaternion>();
         private Quaternion _leftHandRestOffset = Quaternion.identity;
         private Quaternion _rightHandRestOffset = Quaternion.identity;
+        private float _leftWristToPalmDist = 0.075f;
+        private float _rightWristToPalmDist = 0.075f;
         private Quaternion _headRestOffset = Quaternion.identity;
         private Quaternion _neckRestOffset = Quaternion.identity;
         private Vector3 _headToViewLocal;
+
+        // Finger grip curl data (rig-agnostic local curl axes, 0 GC per frame!)
+        private struct FingerBoneData
+        {
+            public Transform bone;
+            public Quaternion restLocalRot;
+            public Vector3 curlAxisLocal;
+            public float maxCurlDegrees;
+        }
+
+        private readonly List<FingerBoneData> _leftFingers = new List<FingerBoneData>();
+        private readonly List<FingerBoneData> _rightFingers = new List<FingerBoneData>();
         private float _avatarEyeHeight = 1.55f;
         private float _avatarArmSpan = 1.55f;
         private float _avatarHipHeight = 0.90f;
@@ -274,6 +288,9 @@ namespace VRC2BeatSaber.IK
             cfg.HandSideOffset = 0f;
             cfg.HandRollOffset = 0f;
             cfg.HandPitchOffset = 0f;
+            cfg.AlignPalmToSaber = true;
+            cfg.CloseHandsOnSabers = true;
+            cfg.FingerGripStrength = 0.90f;
             cfg.Changed();
             CalibrationStatusMessage = "Calibration réinitialisée (sol auto actif).";
         }
@@ -358,27 +375,14 @@ namespace VRC2BeatSaber.IK
                 _neckRestOffset = Quaternion.Inverse(transform.rotation) * _neck.rotation;
             }
 
-            // Rig-agnostic T-pose hand rest offset (works on Blender, Unity, VRChat furry rigs regardless of bone roll!)
-            // In Beat Saber controller space: +Z = fingers/saber, +Y = thumb, +X = left palm / right back-of-hand.
-            // In T-pose (palms down, thumbs forward along avatar +Z):
-            //   Left hand  : forward = along left arm (-X),  up (thumb) = avatar +Z -> right = -Y (palm)
-            //   Right hand : forward = along right arm (+X), up (thumb) = avatar +Z -> right = +Y (back of hand)
-            if (_leftHand != null)
-            {
-                Vector3 armDirL = (_leftLowerArm != null && Vector3.Distance(_leftHand.position, _leftLowerArm.position) > 0.01f)
-                    ? (_leftHand.position - _leftLowerArm.position).normalized
-                    : -transform.right;
-                Quaternion tposeCtrlL = Quaternion.LookRotation(armDirL, transform.forward);
-                _leftHandRestOffset = Quaternion.Inverse(tposeCtrlL) * _leftHand.rotation;
-            }
-            if (_rightHand != null)
-            {
-                Vector3 armDirR = (_rightLowerArm != null && Vector3.Distance(_rightHand.position, _rightLowerArm.position) > 0.01f)
-                    ? (_rightHand.position - _rightLowerArm.position).normalized
-                    : transform.right;
-                Quaternion tposeCtrlR = Quaternion.LookRotation(armDirR, transform.forward);
-                _rightHandRestOffset = Quaternion.Inverse(tposeCtrlR) * _rightHand.rotation;
-            }
+            // Rig-agnostic T-pose saber hand alignment & finger curl setup.
+            // Measures actual finger knuckles (index/middle/little/thumb) so in T-pose:
+            //   +Z_ctrl = fingers / saber pointing outward along the extended arms (-X left, +X right)
+            //   +Y_ctrl = pinky -> index (thumb side up)
+            //   +X_ctrl = left palm normal / right back-of-hand
+            // Also measures wrist-to-palm distance so the saber handle sits inside the closed palm!
+            SetupHandAndFingers(_leftHand, _leftLowerArm, true, out _leftHandRestOffset, out _leftWristToPalmDist, _leftFingers);
+            SetupHandAndFingers(_rightHand, _rightLowerArm, false, out _rightHandRestOffset, out _rightWristToPalmDist, _rightFingers);
 
             if (_leftFoot != null)
             {
@@ -792,25 +796,51 @@ namespace VRC2BeatSaber.IK
                 cfg != null ? cfg.HandUpOffset : 0f,
                 cfg != null ? cfg.HandForwardOffset : 0f);
 
-            Vector3 leftTargetPos = leftPos + leftRot * (_manifest.leftHandOffset.ToVector3() + extraHandL);
-            Quaternion leftTargetRot = leftRot * Quaternion.Euler(_manifest.leftHandRotationEuler.ToVector3());
-
-            Vector3 rightTargetPos = rightPos + rightRot * (_manifest.rightHandOffset.ToVector3() + extraHandR);
-            Quaternion rightTargetRot = rightRot * Quaternion.Euler(_manifest.rightHandRotationEuler.ToVector3());
-
-            Vector3 leftElbowPole = rootPos + bodyYawRot * new Vector3(-0.65f * scale, 0.85f * scale, -0.55f * scale);
-            Vector3 rightElbowPole = rootPos + bodyYawRot * new Vector3(0.65f * scale, 0.85f * scale, -0.55f * scale);
+            // Shift wrist backward along saber axis (-Z) & slightly toward back-of-hand so the CLOSED PALM
+            // wraps directly around the Beat Saber saber handle instead of the wrist joint!
+            bool alignPalm = handsTracked && (cfg == null || cfg.AlignPalmToSaber);
+            if (alignPalm)
+            {
+                extraHandL += new Vector3(-0.015f * scale, 0f, -_leftWristToPalmDist * scale);
+                extraHandR += new Vector3(0.015f * scale, 0f, -_rightWristToPalmDist * scale);
+            }
 
             float handRoll = cfg != null ? cfg.HandRollOffset : 0f;
             float handPitch = cfg != null ? cfg.HandPitchOffset : 0f;
 
+            Quaternion leftTargetRot = leftRot * Quaternion.Euler(_manifest.leftHandRotationEuler.ToVector3()) * Quaternion.Euler(handPitch, 0f, handRoll);
+            Quaternion rightTargetRot = rightRot * Quaternion.Euler(_manifest.rightHandRotationEuler.ToVector3()) * Quaternion.Euler(handPitch, 0f, -handRoll);
+
+            Vector3 leftTargetPos = leftPos + leftTargetRot * (_manifest.leftHandOffset.ToVector3() + extraHandL);
+            Vector3 rightTargetPos = rightPos + rightTargetRot * (_manifest.rightHandOffset.ToVector3() + extraHandR);
+
+            Vector3 leftElbowPole = rootPos + bodyYawRot * new Vector3(-0.65f * scale, 0.85f * scale, -0.55f * scale);
+            Vector3 rightElbowPole = rootPos + bodyYawRot * new Vector3(0.65f * scale, 0.85f * scale, -0.55f * scale);
+
             SolveTwoBoneIK(_leftUpperArm, _leftLowerArm, _leftHand, leftTargetPos, leftElbowPole);
             if (_leftHand != null)
-                _leftHand.rotation = leftTargetRot * Quaternion.Euler(handPitch, 0f, handRoll) * _leftHandRestOffset;
+                _leftHand.rotation = leftTargetRot * _leftHandRestOffset;
 
             SolveTwoBoneIK(_rightUpperArm, _rightLowerArm, _rightHand, rightTargetPos, rightElbowPole);
             if (_rightHand != null)
-                _rightHand.rotation = rightTargetRot * Quaternion.Euler(handPitch, 0f, -handRoll) * _rightHandRestOffset;
+                _rightHand.rotation = rightTargetRot * _rightHandRestOffset;
+
+            // 7b. Close fingers naturally around the Beat Saber saber handles (or relaxed curl in FPFC)
+            float gripAmount;
+            if (!handsTracked)
+            {
+                gripAmount = 0.22f; // Subtle natural relaxed finger curl in FPFC
+            }
+            else if (cfg == null || cfg.CloseHandsOnSabers)
+            {
+                gripAmount = cfg != null ? Mathf.Clamp(cfg.FingerGripStrength, 0f, 1.3f) : 0.90f;
+            }
+            else
+            {
+                gripAmount = 0f;
+            }
+            ApplyFingerGrip(_leftFingers, gripAmount);
+            ApplyFingerGrip(_rightFingers, gripAmount);
 
             // 8. Grounded procedural legs (plantigrade & furry digitigrade safe!)
             Vector3 leftFootTarget = new Vector3(rootPos.x, floorY + _leftFootRestY * scale, rootPos.z)
@@ -950,6 +980,160 @@ namespace VRC2BeatSaber.IK
             bool okP = dev.TryGetFeatureValue(CommonUsages.devicePosition, out pos);
             bool okR = dev.TryGetFeatureValue(CommonUsages.deviceRotation, out rot);
             return okP && okR;
+        }
+
+        private void SetupHandAndFingers(
+            Transform hand,
+            Transform lowerArm,
+            bool isLeft,
+            out Quaternion handRestOffset,
+            out float wristToPalmDist,
+            List<FingerBoneData> outFingers)
+        {
+            outFingers.Clear();
+            handRestOffset = Quaternion.identity;
+            wristToPalmDist = 0.075f;
+            if (hand == null) return;
+
+            Transform FindFingerRoot(params string[] keywords)
+            {
+                for (int i = 0; i < hand.childCount; i++)
+                {
+                    Transform ch = hand.GetChild(i);
+                    string lower = ch.name.ToLowerInvariant();
+                    for (int k = 0; k < keywords.Length; k++)
+                    {
+                        if (lower.Contains(keywords[k])) return ch;
+                    }
+                }
+                // Check 1 level deeper (e.g. if a "metacarpal" or container sits between hand & proximal)
+                foreach (Transform tr in hand.GetComponentsInChildren<Transform>(true))
+                {
+                    if (tr == hand) continue;
+                    string lower = tr.name.ToLowerInvariant();
+                    if (lower.Contains("distal") || lower.Contains("inter") || lower.Contains("tip") || lower.Contains("end"))
+                        continue;
+                    for (int k = 0; k < keywords.Length; k++)
+                    {
+                        if (lower.Contains(keywords[k])) return tr;
+                    }
+                }
+                return null;
+            }
+
+            Transform thumbRoot = FindFingerRoot("thumb");
+            Transform indexRoot = FindFingerRoot("index");
+            Transform middleRoot = FindFingerRoot("middle");
+            Transform ringRoot = FindFingerRoot("ring");
+            Transform littleRoot = FindFingerRoot("little", "pinky");
+
+            // 1. Exact outward finger/saber direction (+Z_ctrl in T-pose)
+            Vector3 fingerDir;
+            if (middleRoot != null && Vector3.Distance(middleRoot.position, hand.position) > 0.01f)
+            {
+                Vector3 tipRef = middleRoot.childCount > 0 ? middleRoot.GetChild(0).position : middleRoot.position;
+                fingerDir = (tipRef - hand.position).normalized;
+            }
+            else if (lowerArm != null && Vector3.Distance(hand.position, lowerArm.position) > 0.01f)
+            {
+                fingerDir = (hand.position - lowerArm.position).normalized;
+            }
+            else
+            {
+                fingerDir = isLeft ? -transform.right : transform.right;
+            }
+
+            // 2. Exact thumb-side UP direction (+Y_ctrl in Beat Saber saber grip: pinky -> index)
+            Vector3 rawUp;
+            if (indexRoot != null && littleRoot != null && Vector3.Distance(indexRoot.position, littleRoot.position) > 0.005f)
+            {
+                rawUp = (indexRoot.position - littleRoot.position).normalized;
+            }
+            else if (thumbRoot != null && Vector3.Distance(thumbRoot.position, hand.position) > 0.005f)
+            {
+                rawUp = (thumbRoot.position - hand.position).normalized;
+            }
+            else
+            {
+                rawUp = transform.forward;
+            }
+
+            Vector3 thumbSideUp = Vector3.ProjectOnPlane(rawUp, fingerDir);
+            thumbSideUp = thumbSideUp.sqrMagnitude > 0.0001f ? thumbSideUp.normalized : transform.forward;
+
+            // 3. Rig-agnostic T-pose controller basis -> hand rest offset
+            Quaternion tposeCtrlRot = Quaternion.LookRotation(fingerDir, thumbSideUp);
+            handRestOffset = Quaternion.Inverse(tposeCtrlRot) * hand.rotation;
+
+            // 4. Measure wrist-to-palm center distance in unscaled avatar units
+            float rootScale = Mathf.Max(0.001f, transform.lossyScale.y);
+            if (middleRoot != null)
+            {
+                float dist = Vector3.Distance(hand.position, middleRoot.position) / rootScale;
+                wristToPalmDist = Mathf.Clamp(dist * 0.92f, 0.03f, 0.14f);
+            }
+            else if (indexRoot != null)
+            {
+                float dist = Vector3.Distance(hand.position, indexRoot.position) / rootScale;
+                wristToPalmDist = Mathf.Clamp(dist * 0.90f, 0.03f, 0.14f);
+            }
+
+            // 5. Compute exact palm normal & rig-agnostic local curl axes for every finger phalanx!
+            // In Beat Saber controller space: left palm = +X_ctrl, right palm = -X_ctrl.
+            Vector3 ctrlRight = Vector3.Cross(thumbSideUp, fingerDir).normalized;
+            Vector3 palmNormal = isLeft ? ctrlRight : -ctrlRight;
+            Vector3 mainCurlAxisWorld = Vector3.Cross(fingerDir, palmNormal).normalized;
+
+            void AddFingerChain(Transform rootBone, float proxDeg, float interDeg, float distDeg, Vector3 curlAxisWorld)
+            {
+                if (rootBone == null || curlAxisWorld.sqrMagnitude < 0.0001f) return;
+                float[] angles = { proxDeg, interDeg, distDeg };
+                Transform cur = rootBone;
+                for (int depth = 0; depth < 3 && cur != null; depth++)
+                {
+                    Vector3 axisLocal = cur.InverseTransformDirection(curlAxisWorld);
+                    if (axisLocal.sqrMagnitude > 0.0001f)
+                    {
+                        outFingers.Add(new FingerBoneData
+                        {
+                            bone = cur,
+                            restLocalRot = cur.localRotation,
+                            curlAxisLocal = axisLocal.normalized,
+                            maxCurlDegrees = angles[depth]
+                        });
+                    }
+                    cur = cur.childCount > 0 ? cur.GetChild(0) : null;
+                }
+            }
+
+            // 4 main fingers wrap tightly around the saber handle
+            AddFingerChain(indexRoot,  68f, 80f, 55f, mainCurlAxisWorld);
+            AddFingerChain(middleRoot, 74f, 84f, 58f, mainCurlAxisWorld);
+            AddFingerChain(ringRoot,   78f, 86f, 60f, mainCurlAxisWorld);
+            AddFingerChain(littleRoot, 82f, 88f, 62f, mainCurlAxisWorld);
+
+            // Thumb curls inward toward palm & slightly across the index finger
+            if (thumbRoot != null)
+            {
+                Vector3 thumbDir = (thumbRoot.childCount > 0 && Vector3.Distance(thumbRoot.GetChild(0).position, thumbRoot.position) > 0.004f)
+                    ? (thumbRoot.GetChild(0).position - thumbRoot.position).normalized
+                    : (fingerDir * 0.7f + thumbSideUp * 0.7f).normalized;
+                Vector3 thumbBendTarget = (palmNormal * 0.75f - thumbSideUp * 0.65f).normalized;
+                Vector3 thumbAxisWorld = Vector3.Cross(thumbDir, thumbBendTarget).normalized;
+                if (thumbAxisWorld.sqrMagnitude < 0.0001f) thumbAxisWorld = mainCurlAxisWorld;
+                AddFingerChain(thumbRoot, 36f, 44f, 36f, thumbAxisWorld);
+            }
+        }
+
+        private static void ApplyFingerGrip(List<FingerBoneData> fingers, float gripAmount)
+        {
+            for (int i = 0; i < fingers.Count; i++)
+            {
+                var f = fingers[i];
+                if (f.bone == null) continue;
+                float angle = f.maxCurlDegrees * gripAmount;
+                f.bone.localRotation = f.restLocalRot * Quaternion.AngleAxis(angle, f.curlAxisLocal);
+            }
         }
 
         private void RestoreRestRotation(Transform t)

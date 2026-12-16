@@ -140,6 +140,9 @@ namespace VRC2BeatSaber.UI
             NotifyPropertyChanged(nameof(HandSideOffset));
             NotifyPropertyChanged(nameof(HandRollOffset));
             NotifyPropertyChanged(nameof(HandPitchOffset));
+            NotifyPropertyChanged(nameof(AlignPalmToSaber));
+            NotifyPropertyChanged(nameof(CloseHandsOnSabers));
+            NotifyPropertyChanged(nameof(FingerGripStrength));
             NotifyPropertyChanged(nameof(CalibrationLiveText));
             NotifyPropertyChanged(nameof(CalibrationFeedback));
             NotifyPropertyChanged(nameof(ShowMenuMirrorPreview));
@@ -376,6 +379,27 @@ namespace VRC2BeatSaber.UI
         {
             get => PluginConfig.Instance.HandPitchOffset;
             set { PluginConfig.Instance.HandPitchOffset = value; PluginConfig.Instance.Changed(); }
+        }
+
+        [UIValue("AlignPalmToSaber")]
+        public bool AlignPalmToSaber
+        {
+            get => PluginConfig.Instance.AlignPalmToSaber;
+            set { PluginConfig.Instance.AlignPalmToSaber = value; PluginConfig.Instance.Changed(); }
+        }
+
+        [UIValue("CloseHandsOnSabers")]
+        public bool CloseHandsOnSabers
+        {
+            get => PluginConfig.Instance.CloseHandsOnSabers;
+            set { PluginConfig.Instance.CloseHandsOnSabers = value; PluginConfig.Instance.Changed(); }
+        }
+
+        [UIValue("FingerGripStrength")]
+        public float FingerGripStrength
+        {
+            get => PluginConfig.Instance.FingerGripStrength;
+            set { PluginConfig.Instance.FingerGripStrength = value; PluginConfig.Instance.Changed(); }
         }
 
         [UIValue("EnableLipSync")]

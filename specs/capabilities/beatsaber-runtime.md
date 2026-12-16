@@ -13,7 +13,9 @@
 ### R2. 3-Point Procedural IK (No FBT Required) & FPFC Pose
 - **WHEN** in Gameplay, **THE SYSTEM SHALL** track head and hands via `PlayerTransforms`; **WHEN** in Menu, via `MenuPlayerController` (reflection-safe); with `UnityEngine.XR.InputDevices` + `Camera.main` fallback.
 - **WHEN** in FPFC or when controllers are inactive/stacked/at origin, **THE SYSTEM SHALL** place arms in a natural relaxed A-pose with gentle breathing instead of T-pose.
-- **THE SYSTEM SHALL** capture rig-agnostic T-pose rest alignment offsets for Left Hand, Right Hand, Neck, and Head at initialization so wrists and heads orient accurately on Blender, Unity, and VRChat furry rigs regardless of bone roll, with optional user `HandRollOffset` / `HandPitchOffset` fine-tuning.
+- **THE SYSTEM SHALL** capture rig-agnostic T-pose hand rest alignment offsets directly from finger proximal knuckles (`index`, `middle`, `little`/`pinky`, `thumb`) so in T-pose `+Z` aligns with outward sabers along the extended arms and `+Y` aligns with thumb-side up (`pinky -> index`) on any Blender, Unity, or VRChat furry rig.
+- **WHEN** `AlignPalmToSaber` is enabled and hands are tracked, **THE SYSTEM SHALL** shift the wrist IK target backward along the saber axis by the measured `wristToPalmDistance` (and slightly toward back-of-hand) so the saber handle passes through the center of the closed palm instead of the wrist joint.
+- **WHEN** `CloseHandsOnSabers` is enabled and hands are tracked, **THE SYSTEM SHALL** curl all 5 fingers (15 phalanges per hand, auto-discovered under `LeftHand`/`RightHand` with zero Unity re-export required) inward toward `palmNormal` using rig-agnostic local curl axes, scaled by `FingerGripStrength` (and apply a relaxed `0.22` curl in FPFC).
 - **THE SYSTEM SHALL** solve 2-bone analytical arms and grounded 2-bone legs preserving digitigrade foot orientation when `isDigitigrade == true`.
 
 ### R3. Automatic Floor Leveling & Timed VR Calibration
@@ -35,5 +37,4 @@
 - **WHEN** `EnableEyeBlink` is true, **THE SYSTEM SHALL** trigger natural randomized 160ms eye blinks on detected blink blendshapes.
 
 ## Approved Roadmap (Planned Changes)
-- **Finger Grip Curl (Saber Hold)**: Keep lightweight 3-point IK (no FBT overhead) and add finger-bone grip curl when holding sabers in Gameplay / pressing VR controller grip & trigger buttons.
 - **Full-Body Tracking (FBT)**: Explicitly deferred / out of scope for now to prioritize maximum VR FPS.

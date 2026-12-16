@@ -36,6 +36,9 @@ namespace VRC2BeatSaber.Configuration
         public virtual float HandSideOffset { get; set; } = 0.0f;
         public virtual float HandRollOffset { get; set; } = 0.0f;
         public virtual float HandPitchOffset { get; set; } = 0.0f;
+        public virtual bool AlignPalmToSaber { get; set; } = true;
+        public virtual bool CloseHandsOnSabers { get; set; } = true;
+        public virtual float FingerGripStrength { get; set; } = 0.90f;
 
         // Microphone LipSync (mouth moves when talking!)
         public virtual bool EnableLipSync { get; set; } = true;

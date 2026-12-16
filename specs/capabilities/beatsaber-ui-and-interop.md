@@ -12,7 +12,7 @@
 - **THE SYSTEM SHALL** explicitly assign `Values` and call `UpdateChoices()` on every BSML `DropDownListSetting` (`avatar-dropdown`, `mic-dropdown`, `quick-avatar-dropdown`) whenever choices refresh.
 - **THE SYSTEM SHALL** organize settings into 4 French-labeled tabs:
   1. **Avatars**: Enable toggle, CustomAvatars auto-toggle, `.vrcbs` selector, Reload, 3D Mirror toggle, live avatar stats.
-  2. **Calibration**: Live HMD height / hand span / scale readout, live countdown status, `Auto Taille (3s)`, `Auto Bras T-Pose (4s)`, `Reset`, Calibration Mode (`Height` / `ArmSpan` / `Manual`), Manual Scale, Arm Scale, Floor Offset, Body Z Offset, Hand X/Y/Z offsets, Wrist Roll/Pitch offsets.
+  2. **Calibration**: Live HMD height / hand span / scale readout, live countdown status, `Auto Taille (3s)`, `Auto Bras T-Pose (4s)`, `Reset`, Calibration Mode (`Height` / `ArmSpan` / `Manual`), Manual Scale, Arm Scale, Floor Offset, Body Z Offset, Palm-to-Saber Alignment toggle, Close Hands on Sabers toggle, Finger Grip Strength slider, Hand X/Y/Z offsets, Wrist Roll/Pitch offsets.
   3. **Voix & Visage**: LipSync toggle, Microphone selector, Sensitivity, Noise Threshold, Refresh Mics + live voice level meter, Eye Blink toggle.
   4. **PhysBones & Visuel**: PhysBones toggle/intensity/gravity/colliders, 1st-person body/head visibility, Show in Menu, Keep 3D Mirror in Main Menu, Toon Brightness & Beat Saber Bloom sliders.
 
