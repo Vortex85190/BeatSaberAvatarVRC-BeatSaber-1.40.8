@@ -51,6 +51,7 @@ namespace VRC2BeatSaber.Configuration
         public virtual float PhysBoneIntensity { get; set; } = 1.0f;
         public virtual float PhysBoneGravityScale { get; set; } = 1.0f;
         public virtual bool EnableColliders { get; set; } = true;
+        public virtual bool EnableTailFloorCollider { get; set; } = true;
 
         // Tail Position & Repeating Automatic Wag (layered with PhysBones!)
         public virtual float TailPitchOffset { get; set; } = 0.0f;

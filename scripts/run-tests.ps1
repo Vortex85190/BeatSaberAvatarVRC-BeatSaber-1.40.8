@@ -143,6 +143,24 @@ try {
     Assert-Near "Polar clamped direction stays unit length" $norm 1.0 0.0001
 
     # ------------------------------------------------------------------
+    # Test 5b: VrcPhysBoneSimulator.ResolveFloorSlide (tail brushes floor, preserves bone length!)
+    # ------------------------------------------------------------------
+    $resolveFloor = $simType.GetMethod("ResolveFloorSlide", [System.Reflection.BindingFlags]"NonPublic,Static")
+    Assert-True "VrcPhysBoneSimulator.ResolveFloorSlide method found" ($null -ne $resolveFloor)
+    $vec3Type = [UnityEngine.Vector3]
+    $origin = [UnityEngine.Vector3]::new(0, 0.15, -0.3)
+    $belowTip = [UnityEngine.Vector3]::new(0, -0.05, -0.45)
+    $fallback = [UnityEngine.Vector3]::new(0, 0, -1)
+    $slid = $resolveFloor.Invoke($null, @($origin, $belowTip, [float]0.20, [float]0.055, $fallback))
+    $slidDist = [Math]::Sqrt([Math]::Pow($slid.x - $origin.x, 2) + [Math]::Pow($slid.y - $origin.y, 2) + [Math]::Pow($slid.z - $origin.z, 2))
+    Assert-Near "ResolveFloorSlide keeps tip on floor clearance y=0.055" $slid.y 0.055 0.001
+    Assert-Near "ResolveFloorSlide preserves rigid bone length (0.20m)" $slidDist 0.20 0.002
+
+    $aboveTip = [UnityEngine.Vector3]::new(0, 0.30, -0.45)
+    $unchanged = $resolveFloor.Invoke($null, @($origin, $aboveTip, [float]0.20, [float]0.055, $fallback))
+    Assert-Near "ResolveFloorSlide leaves tip above floor unchanged" $unchanged.y 0.30 0.001
+
+    # ------------------------------------------------------------------
     # Test 6: Unity Plugin ReadYamlCurve direct execution on Skylar Avatar.unity
     # ------------------------------------------------------------------
     if ((Test-Path $unityVerifyDll) -and (Test-Path $SkylarScene)) {

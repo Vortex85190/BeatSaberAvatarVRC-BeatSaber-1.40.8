@@ -30,9 +30,9 @@
     <!-- ONGLET 2 : CALIBRATION (TAILLE & LARGEUR DE BRAS) -->
     <tab tags="vrc-tabs" tab-name="Calibration">
       <scrollable-settings-container anchor-min-x="0" anchor-max-x="1" anchor-min-y="0" anchor-max-y="1">
-        <vertical bg="round-rect-panel" pad="2" spacing="1">
-          <text text="~CalibrationLiveText" font-size="3.3" align="Center" color="#93C5FD" />
-          <text text="~CalibrationFeedback" font-size="3.0" align="Center" color="#86EFAC" />
+        <vertical bg="round-rect-panel" pad="2" spacing="1" pref-height="15" child-control-height="true" child-expand-height="true">
+          <text text="~CalibrationLiveText" font-size="3.2" align="Center" color="#93C5FD" />
+          <text text="~CalibrationFeedback" font-size="2.9" align="Center" color="#86EFAC" />
         </vertical>
 
         <horizontal spacing="2" pad-top="2" pad-bottom="2" pref-height="10">
@@ -81,13 +81,19 @@
         <slider-setting text="Intensité PhysBones" value="PhysBoneIntensity" min="0" max="2" increment="0.1" apply-on-change="true" />
         <slider-setting text="Gravité PhysBones" value="PhysBoneGravityScale" min="0" max="2" increment="0.1" apply-on-change="true" />
         <toggle-setting text="Colliders PhysBones" value="EnableColliders" apply-on-change="true" />
+        <toggle-setting text="Collision sol de la queue (frotte au sol)" value="EnableTailFloorCollider" apply-on-change="true" />
 
-        <slider-setting text="Position Queue : Hauteur / Inclinaison (°)" value="TailPitchOffset" min="-60" max="60" increment="2" apply-on-change="true" />
-        <slider-setting text="Position Queue : Gauche / Droite (°)" value="TailYawOffset" min="-60" max="60" increment="2" apply-on-change="true" />
-        <toggle-setting text="Ondulation automatique de la queue" value="EnableTailWag" apply-on-change="true" />
-        <slider-setting text="Vitesse ondulation queue (Hz)" value="TailWagSpeed" min="0.2" max="4.0" increment="0.1" apply-on-change="true" />
-        <slider-setting text="Amplitude ondulation queue (°)" value="TailWagAmplitude" min="0" max="45" increment="1" apply-on-change="true" />
-        <slider-setting text="Rebond vertical ondulation (°)" value="TailWagVertical" min="0" max="25" increment="1" apply-on-change="true" />
+        <horizontal bg="round-rect-panel" pad="2" spacing="2" pref-height="9">
+          <text text="Queue : Position &amp; Ondulation" font-size="3.4" align="MidlineLeft" color="#93C5FD" />
+          <button text="Reset Queue" on-click="ResetTail" pref-width="26" pref-height="7" />
+        </horizontal>
+
+        <slider-setting text="Hauteur Queue (- Bas / + Haut °)" value="TailPitchOffset" min="-60" max="60" increment="2" apply-on-change="true" />
+        <slider-setting text="Direction Queue (- Gauche / + Droite °)" value="TailYawOffset" min="-60" max="60" increment="2" apply-on-change="true" />
+        <toggle-setting text="Ondulation automatique répétée" value="EnableTailWag" apply-on-change="true" />
+        <slider-setting text="Vitesse ondulation (cycles/s)" value="TailWagSpeed" min="0.2" max="4.0" increment="0.1" apply-on-change="true" />
+        <slider-setting text="Balancement Gauche / Droite (°)" value="TailWagAmplitude" min="0" max="45" increment="1" apply-on-change="true" />
+        <slider-setting text="Balancement Haut / Bas (°)" value="TailWagVertical" min="0" max="25" increment="1" apply-on-change="true" />
 
         <toggle-setting text="Visible en 1ère personne (corps)" value="VisibleInFirstPerson" apply-on-change="true" />
         <toggle-setting text="Masquer tête/museau en 1ère pers. (visible Camera2)" value="HideHeadInFirstPerson" apply-on-change="true" />

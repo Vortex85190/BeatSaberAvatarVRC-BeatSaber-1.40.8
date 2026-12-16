@@ -143,6 +143,7 @@ namespace VRC2BeatSaber.UI
             NotifyPropertyChanged(nameof(AlignPalmToSaber));
             NotifyPropertyChanged(nameof(CloseHandsOnSabers));
             NotifyPropertyChanged(nameof(FingerGripStrength));
+            NotifyPropertyChanged(nameof(EnableTailFloorCollider));
             NotifyPropertyChanged(nameof(TailPitchOffset));
             NotifyPropertyChanged(nameof(TailYawOffset));
             NotifyPropertyChanged(nameof(EnableTailWag));
@@ -201,6 +202,21 @@ namespace VRC2BeatSaber.UI
             var ik = _manager?.CurrentAvatar?.IKController;
             ik?.ResetCalibration();
             _calibrationFeedback = "Calibration réinitialisée.";
+            RefreshAllBindings();
+        }
+
+        [UIAction("ResetTail")]
+        public void ResetTail()
+        {
+            var cfg = PluginConfig.Instance;
+            cfg.TailPitchOffset = 0f;
+            cfg.TailYawOffset = 0f;
+            cfg.EnableTailFloorCollider = true;
+            cfg.EnableTailWag = true;
+            cfg.TailWagSpeed = 1.2f;
+            cfg.TailWagAmplitude = 16f;
+            cfg.TailWagVertical = 4f;
+            cfg.Changed();
             RefreshAllBindings();
         }
 
@@ -479,6 +495,13 @@ namespace VRC2BeatSaber.UI
         {
             get => PluginConfig.Instance.EnableColliders;
             set { PluginConfig.Instance.EnableColliders = value; PluginConfig.Instance.Changed(); }
+        }
+
+        [UIValue("EnableTailFloorCollider")]
+        public bool EnableTailFloorCollider
+        {
+            get => PluginConfig.Instance.EnableTailFloorCollider;
+            set { PluginConfig.Instance.EnableTailFloorCollider = value; PluginConfig.Instance.Changed(); }
         }
 
         [UIValue("TailPitchOffset")]

@@ -38,6 +38,8 @@ namespace VRC2BeatSaber.IK
         private float _rightWristToPalmDist = 0.075f;
         private Quaternion _headRestOffset = Quaternion.identity;
         private Quaternion _neckRestOffset = Quaternion.identity;
+        private Quaternion _leftFootRestOffset = Quaternion.identity;
+        private Quaternion _rightFootRestOffset = Quaternion.identity;
         private Vector3 _headToViewLocal;
 
         // Finger grip curl data (rig-agnostic local curl axes, 0 GC per frame!)
@@ -241,15 +243,31 @@ namespace VRC2BeatSaber.IK
                     cfg.CalibratedPlayerArmSpan = avgSpan;
                     cfg.CalibrationMode = "ArmSpan";
                     cfg.ManualScale = 1.0f;
+
+                    // Keep body height true to the player (NEVER giant!) and calibrate ARM LENGTH from T-Pose span!
+                    float bodyScale = Mathf.Clamp(cfg.CalibratedPlayerHeight / Mathf.Max(0.5f, _avatarEyeHeight), 0.5f, 2.0f);
+                    float shoulderSpan = 0.30f * bodyScale;
+                    if (_leftUpperArm != null && _rightUpperArm != null)
+                    {
+                        float unscaledShoulders = Vector3.Distance(_leftUpperArm.position, _rightUpperArm.position)
+                                                  / Mathf.Max(0.001f, transform.lossyScale.y);
+                        if (unscaledShoulders > 0.12f && unscaledShoulders < 0.7f)
+                            shoulderSpan = unscaledShoulders * bodyScale;
+                    }
+                    float avatarPalmSpan = (_avatarArmSpan + _leftWristToPalmDist + _rightWristToPalmDist) * bodyScale;
+                    float armReachAvail = Mathf.Max(0.25f, avatarPalmSpan - shoulderSpan);
+                    float armReachNeeded = Mathf.Max(0.25f, avgSpan - shoulderSpan);
+                    cfg.ArmScaleMultiplier = Mathf.Clamp(armReachNeeded / armReachAvail, 0.75f, 1.35f);
+
                     cfg.Changed();
                     CalibrationStatusMessage =
-                        $"OK ! T-Pose calibrée : envergure {avgSpan:F2}m (ratio {avgSpan / _avatarArmSpan:F2}x), taille {cfg.CalibratedPlayerHeight:F2}m, sol auto !";
+                        $"OK T-Pose ! Taille {bodyScale:F2}x | Bras {cfg.ArmScaleMultiplier:F2}x | Sol auto";
                 }
                 else
                 {
                     cfg.Changed();
                     CalibrationStatusMessage =
-                        $"Envergure trop faible ({avgSpan:F2}m — es-tu en VR avec les bras écartés ?). Taille + sol calibrés.";
+                        $"Envergure trop faible ({avgSpan:F2}m — bras écartés en VR ?). Taille + sol calibrés.";
                 }
             }
             else
@@ -259,7 +277,7 @@ namespace VRC2BeatSaber.IK
                 cfg.ManualScale = 1.0f;
                 cfg.Changed();
                 CalibrationStatusMessage =
-                    $"OK ! Taille calibrée : {cfg.CalibratedPlayerHeight:F2}m (ratio {cfg.CalibratedPlayerHeight / _avatarEyeHeight:F2}x), sol auto !";
+                    $"OK Taille ! {cfg.CalibratedPlayerHeight:F2}m (échelle {cfg.CalibratedPlayerHeight / _avatarEyeHeight:F2}x) | Sol auto";
             }
 
             IsCalibrationCountdownRunning = false;
@@ -290,7 +308,7 @@ namespace VRC2BeatSaber.IK
             cfg.HandPitchOffset = 0f;
             cfg.AlignPalmToSaber = true;
             cfg.CloseHandsOnSabers = true;
-            cfg.FingerGripStrength = 0.90f;
+            cfg.FingerGripStrength = 0.95f;
             cfg.Changed();
             CalibrationStatusMessage = "Calibration réinitialisée (sol auto actif).";
         }
@@ -389,12 +407,14 @@ namespace VRC2BeatSaber.IK
                 Vector3 lp = transform.InverseTransformPoint(_leftFoot.position);
                 _leftFootRestX = lp.x;
                 _leftFootRestY = Mathf.Max(0.02f, lp.y);
+                _leftFootRestOffset = Quaternion.Inverse(transform.rotation) * _leftFoot.rotation;
             }
             if (_rightFoot != null)
             {
                 Vector3 rp = transform.InverseTransformPoint(_rightFoot.position);
                 _rightFootRestX = rp.x;
                 _rightFootRestY = Mathf.Max(0.02f, rp.y);
+                _rightFootRestOffset = Quaternion.Inverse(transform.rotation) * _rightFoot.rotation;
             }
 
             // Compute exact lowest sole Y in local avatar space so feet/shoes rest flush on Beat Saber floor (y = 0)
@@ -796,17 +816,19 @@ namespace VRC2BeatSaber.IK
                 cfg != null ? cfg.HandUpOffset : 0f,
                 cfg != null ? cfg.HandForwardOffset : 0f);
 
-            // Shift wrist backward along saber axis (-Z) & slightly toward back-of-hand so the CLOSED PALM
-            // wraps directly around the Beat Saber saber handle instead of the wrist joint!
+            // Shift wrist backward to TRUE PALM CENTER & slightly outward so the saber handle passes
+            // directly through the hollow of the closed palm (and pitches naturally into a saber grip)!
             bool alignPalm = handsTracked && (cfg == null || cfg.AlignPalmToSaber);
+            float saberGripPitch = 0f;
             if (alignPalm)
             {
-                extraHandL += new Vector3(-0.015f * scale, 0f, -_leftWristToPalmDist * scale);
-                extraHandR += new Vector3(0.015f * scale, 0f, -_rightWristToPalmDist * scale);
+                extraHandL += new Vector3(-0.026f * scale, -0.012f * scale, -_leftWristToPalmDist * scale);
+                extraHandR += new Vector3(0.026f * scale, -0.012f * scale, -_rightWristToPalmDist * scale);
+                saberGripPitch = 18f;
             }
 
             float handRoll = cfg != null ? cfg.HandRollOffset : 0f;
-            float handPitch = cfg != null ? cfg.HandPitchOffset : 0f;
+            float handPitch = (cfg != null ? cfg.HandPitchOffset : 0f) + saberGripPitch;
 
             Quaternion leftTargetRot = leftRot * Quaternion.Euler(_manifest.leftHandRotationEuler.ToVector3()) * Quaternion.Euler(handPitch, 0f, handRoll);
             Quaternion rightTargetRot = rightRot * Quaternion.Euler(_manifest.rightHandRotationEuler.ToVector3()) * Quaternion.Euler(handPitch, 0f, -handRoll);
@@ -854,18 +876,18 @@ namespace VRC2BeatSaber.IK
             SolveTwoBoneIK(_leftUpperLeg, _leftLowerLeg, _leftFoot, leftFootTarget, kneePoleL);
             SolveTwoBoneIK(_rightUpperLeg, _rightLowerLeg, _rightFoot, rightFootTarget, kneePoleR);
 
-            if (_leftFoot != null && !_manifest.isDigitigrade)
-                _leftFoot.rotation = bodyYawRot;
-            if (_rightFoot != null && !_manifest.isDigitigrade)
-                _rightFoot.rotation = bodyYawRot;
+            if (_leftFoot != null)
+                _leftFoot.rotation = bodyYawRot * _leftFootRestOffset;
+            if (_rightFoot != null)
+                _rightFoot.rotation = bodyYawRot * _rightFootRestOffset;
 
             // 9. Natural Eye Blinking
             if (cfg == null || cfg.EnableEyeBlink)
                 UpdateEyeBlink(Time.deltaTime);
 
-            // 10. Step VRChat PhysBones AFTER IK so ears/tail/fluff/clothes react to full motion!
+            // 10. Step VRChat PhysBones AFTER IK (passing exact floorY so the tail brushes/slides on the floor!)
             if (_physBones != null)
-                _physBones.StepSimulation(Time.deltaTime);
+                _physBones.StepSimulation(Time.deltaTime, floorY);
         }
 
         private float ComputeTargetScale(PluginConfig cfg)
@@ -874,13 +896,10 @@ namespace VRC2BeatSaber.IK
             float manual = Mathf.Clamp(cfg.ManualScale, 0.4f, 2.5f);
             string mode = cfg.CalibrationMode ?? "Height";
 
-            if (mode.Equals("ArmSpan", StringComparison.OrdinalIgnoreCase))
-            {
-                float ratio = Mathf.Clamp(cfg.CalibratedPlayerArmSpan / Mathf.Max(0.5f, _avatarArmSpan), 0.5f, 2.0f);
-                return ratio * manual;
-            }
-
-            if (mode.Equals("Height", StringComparison.OrdinalIgnoreCase) && cfg.AutoHeightScale)
+            // Both Height and ArmSpan modes keep body height matched to the player's real eye height
+            // (ArmSpan adjusts ArmScaleMultiplier so arms match T-pose reach without making the body giant!).
+            if (mode.Equals("ArmSpan", StringComparison.OrdinalIgnoreCase) ||
+                (mode.Equals("Height", StringComparison.OrdinalIgnoreCase) && cfg.AutoHeightScale))
             {
                 float ratio = Mathf.Clamp(cfg.CalibratedPlayerHeight / Mathf.Max(0.5f, _avatarEyeHeight), 0.5f, 2.0f);
                 return ratio * manual;
@@ -1065,17 +1084,17 @@ namespace VRC2BeatSaber.IK
             Quaternion tposeCtrlRot = Quaternion.LookRotation(fingerDir, thumbSideUp);
             handRestOffset = Quaternion.Inverse(tposeCtrlRot) * hand.rotation;
 
-            // 4. Measure wrist-to-palm center distance in unscaled avatar units
+            // 4. Measure wrist-to-palm CENTER distance in unscaled avatar units (~58% of wrist->knuckle distance)
             float rootScale = Mathf.Max(0.001f, transform.lossyScale.y);
             if (middleRoot != null)
             {
                 float dist = Vector3.Distance(hand.position, middleRoot.position) / rootScale;
-                wristToPalmDist = Mathf.Clamp(dist * 0.92f, 0.03f, 0.14f);
+                wristToPalmDist = Mathf.Clamp(dist * 0.58f, 0.03f, 0.085f);
             }
             else if (indexRoot != null)
             {
                 float dist = Vector3.Distance(hand.position, indexRoot.position) / rootScale;
-                wristToPalmDist = Mathf.Clamp(dist * 0.90f, 0.03f, 0.14f);
+                wristToPalmDist = Mathf.Clamp(dist * 0.56f, 0.03f, 0.085f);
             }
 
             // 5. Compute exact palm normal & rig-agnostic local curl axes for every finger phalanx!

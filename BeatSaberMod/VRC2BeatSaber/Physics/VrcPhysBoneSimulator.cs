@@ -457,8 +457,9 @@ namespace VRC2BeatSaber.Physics
         /// <summary>
         /// Steps PhysBones after AvatarIKController has updated the base skeleton.
         /// Called explicitly by AvatarIKController in LateUpdate to guarantee strict IK -> PhysBones ordering.
+        /// floorY enables smooth ground collision so the furry tail brushes/slides over the Beat Saber floor.
         /// </summary>
-        public void StepSimulation(float deltaTime)
+        public void StepSimulation(float deltaTime, float floorY = 0f)
         {
             if (!_isBuilt) return;
 
@@ -474,6 +475,7 @@ namespace VRC2BeatSaber.Physics
             float intensity = cfg != null ? Mathf.Clamp(cfg.PhysBoneIntensity, 0f, 2f) : 1f;
             float gravityScale = cfg != null ? Mathf.Clamp(cfg.PhysBoneGravityScale, 0f, 2.5f) : 1f;
             bool useColliders = cfg == null || cfg.EnableColliders;
+            bool useFloorCollider = cfg == null || cfg.EnableTailFloorCollider;
 
             bool wagEnabled = cfg != null && cfg.EnableTailWag;
             float tailPitch = cfg != null ? Mathf.Clamp(cfg.TailPitchOffset, -65f, 65f) : 0f;
@@ -544,8 +546,10 @@ namespace VRC2BeatSaber.Physics
                             pitchDeg += Mathf.Sin(phase * 2f) * wagVert * w;
                         }
 
+                        // Negative Yaw = Gauche (-X), Positive Yaw = Droite (+X) for a backward-pointing tail
                         if (Mathf.Abs(yawDeg) > 0.001f)
-                            targetRestLocal = targetRestLocal * Quaternion.AngleAxis(yawDeg, n.localYawAxis);
+                            targetRestLocal = targetRestLocal * Quaternion.AngleAxis(-yawDeg, n.localYawAxis);
+                        // Negative Pitch = Bas (-Y), Positive Pitch = Haut (+Y) for a backward-pointing tail
                         if (Mathf.Abs(pitchDeg) > 0.001f)
                             targetRestLocal = targetRestLocal * Quaternion.AngleAxis(pitchDeg, n.localPitchAxis);
                     }
@@ -652,12 +656,48 @@ namespace VRC2BeatSaber.Physics
                         nextTip = boneOrigin + dir * worldLen;
                     }
 
+                    // Floor plane collider (keeps the furry tail & dangling accessories brushing smoothly
+                    // along the Beat Saber floor instead of clipping underneath y = floorY!)
+                    if (useFloorCollider && (chain.isTail || useColliders))
+                    {
+                        float clearance = chain.isTail
+                            ? Mathf.Max(0.055f * worldScale, n.effRadius * worldScale)
+                            : Mathf.Max(0.02f * worldScale, n.effRadius * worldScale);
+                        float minTipY = floorY + clearance;
+
+                        if (nextTip.y < minTipY)
+                        {
+                            nextTip = ResolveFloorSlide(boneOrigin, nextTip, worldLen, minTipY, restDirWorld);
+                            // Gentle floor-brushing friction so the tail glides naturally over the ground
+                            n.prevTipWorld = Vector3.Lerp(n.prevTipWorld, nextTip, 0.30f);
+
+                            Vector3 floorDir = nextTip - boneOrigin;
+                            float floorDist = floorDir.magnitude;
+                            dir = floorDist > 0.00001f ? (floorDir / floorDist) : restDirWorld;
+                            nextTip = boneOrigin + dir * worldLen;
+                        }
+                    }
+
                     // Blend with intensity and apply rotation delta cleanly
                     Vector3 finalDir = Vector3.Slerp(restDirWorld, dir, Mathf.Clamp01(intensity));
+                    // Re-enforce floor clamp even after intensity blend so the tail NEVER dips under the floor!
+                    Vector3 finalTip = boneOrigin + finalDir * worldLen;
+                    if (useFloorCollider && chain.isTail)
+                    {
+                        float minTipY = floorY + Mathf.Max(0.055f * worldScale, n.effRadius * worldScale);
+                        if (finalTip.y < minTipY)
+                        {
+                            finalTip = ResolveFloorSlide(boneOrigin, finalTip, worldLen, minTipY, restDirWorld);
+                            Vector3 fDir = finalTip - boneOrigin;
+                            if (fDir.sqrMagnitude > 0.00001f) finalDir = fDir.normalized;
+                            finalTip = boneOrigin + finalDir * worldLen;
+                        }
+                    }
+
                     Quaternion deltaWorld = Quaternion.FromToRotation(restDirWorld, finalDir);
                     n.transform.rotation = deltaWorld * n.transform.rotation;
 
-                    n.curTipWorld = boneOrigin + finalDir * worldLen;
+                    n.curTipWorld = finalTip;
                 }
             }
         }
@@ -779,6 +819,42 @@ namespace VRC2BeatSaber.Physics
             }
 
             return point;
+        }
+
+        /// <summary>
+        /// Projects a bone tip onto the horizontal floor plane y = minY while preserving exact
+        /// rigid bone length around boneOrigin (when reachable), so the furry tail brushes smoothly
+        /// along the Beat Saber platform without clipping through the ground.
+        /// </summary>
+        private static Vector3 ResolveFloorSlide(
+            Vector3 boneOrigin,
+            Vector3 tip,
+            float boneLen,
+            float minY,
+            Vector3 fallbackDir)
+        {
+            if (tip.y >= minY) return tip;
+
+            float dy = minY - boneOrigin.y;
+            if (Mathf.Abs(dy) >= boneLen * 0.999f)
+            {
+                // Origin is too low or too high relative to minY: push straight upward
+                return boneOrigin + Vector3.up * boneLen;
+            }
+
+            float horizLen = Mathf.Sqrt(Mathf.Max(0f, boneLen * boneLen - dy * dy));
+            Vector3 horiz = new Vector3(tip.x - boneOrigin.x, 0f, tip.z - boneOrigin.z);
+            if (horiz.sqrMagnitude < 0.00001f)
+            {
+                horiz = new Vector3(fallbackDir.x, 0f, fallbackDir.z);
+                if (horiz.sqrMagnitude < 0.00001f) horiz = Vector3.back;
+            }
+            horiz.Normalize();
+
+            return new Vector3(
+                boneOrigin.x + horiz.x * horizLen,
+                minY,
+                boneOrigin.z + horiz.z * horizLen);
         }
     }
 }
