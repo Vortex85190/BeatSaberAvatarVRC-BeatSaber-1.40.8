@@ -228,11 +228,14 @@ namespace VRC2BeatSaber.IK
             }
 
             // Sample 8 frames (0.4s) to average out minor VR tracking jitter
+            // and strictly verify BOTH left and right saber tracking throughout the measurement!
             float sumHeight = 0f;
             float sumSpan = 0f;
             float sumHeadForwardFromArms = 0f;
             int samples = 0;
             int validHandSamples = 0;
+            int leftLostCount = 0;
+            int rightLostCount = 0;
 
             for (int i = 0; i < 8; i++)
             {
@@ -242,7 +245,13 @@ namespace VRC2BeatSaber.IK
                     sumHeight += hPos.y;
                     samples++;
 
-                    if (tracked)
+                    bool leftOk = IsSingleHandTracked(hPos, lPos, XRNode.LeftHand);
+                    bool rightOk = IsSingleHandTracked(hPos, rPos, XRNode.RightHand);
+
+                    if (!leftOk) leftLostCount++;
+                    if (!rightOk) rightLostCount++;
+
+                    if (tracked && leftOk && rightOk)
                     {
                         // Measure between true saber HANDLE CENTERS (not the emitters, which overshoot +6.8cm
                         // on each side when both sabers point 180° opposite in T-Pose!)
@@ -271,6 +280,22 @@ namespace VRC2BeatSaber.IK
                     }
                 }
                 yield return new WaitForSecondsRealtime(0.05f);
+            }
+
+            // Abort calibration with explicit French error if left and/or right saber lost tracking!
+            bool leftLost = leftLostCount >= 2;
+            bool rightLost = rightLostCount >= 2;
+            if (leftLost || rightLost)
+            {
+                string lostLabel = (leftLost && rightLost)
+                    ? "des sabres gauche et droit"
+                    : (leftLost ? "du sabre gauche" : "du sabre droit");
+                CalibrationStatusMessage =
+                    $"Erreur dans la calibration : le tracking {lostLabel} a été perdu pendant la calibration.";
+                Plugin.Log?.Warn(CalibrationStatusMessage);
+                IsCalibrationCountdownRunning = false;
+                _calibrationCoroutine = null;
+                yield break;
             }
 
             float avgHeight = samples > 0 ? (sumHeight / samples) : LiveHeadHeight;
@@ -319,10 +344,8 @@ namespace VRC2BeatSaber.IK
             }
             else
             {
-                cfg.CalibrationMode = "Auto";
-                cfg.Changed();
                 CalibrationStatusMessage =
-                    $"OK Taille {cfg.CalibratedPlayerHeight:F2}m ({bodyScale:F2}x) + Sol auto (écarte les bras en VR pour l'envergure)";
+                    "Erreur dans la calibration : écarte bien les deux bras en T-Pose (sabres visibles par le casque).";
             }
 
             IsCalibrationCountdownRunning = false;
@@ -1137,6 +1160,19 @@ namespace VRC2BeatSaber.IK
                 return false;
             if (Vector3.Distance(leftPos, headPos) < 0.06f && Vector3.Distance(rightPos, headPos) < 0.06f)
                 return false;
+            return true;
+        }
+
+        private static bool IsSingleHandTracked(Vector3 headPos, Vector3 handPos, XRNode node)
+        {
+            if (handPos.sqrMagnitude < 0.001f) return false;
+            float distFromHeadSq = (handPos - headPos).sqrMagnitude;
+            if (distFromHeadSq < 0.0036f || distFromHeadSq > 2.25f) return false; // < 6cm (inside camera) or > 1.5m (lost/drifted)
+
+            var dev = InputDevices.GetDeviceAtXRNode(node);
+            if (dev.isValid && dev.TryGetFeatureValue(CommonUsages.isTracked, out bool xrTracked) && !xrTracked)
+                return false;
+
             return true;
         }
 
