@@ -62,6 +62,9 @@ namespace VRC2BeatSaber.UI
                 _previewAvatar = Instantiate(prefab, _previewContainer.transform, false);
                 _previewAvatar.name = "[VRC2BS] MiniatureTPose";
 
+                // Apply the exact same runtime clothing/bag self-healing as the live avatar
+                AvatarLoader.RebindDuplicateClothingArmatures(_previewAvatar.transform, activeAvatar.Manifest);
+
                 // Disable Animator so it stays in crisp T-Pose
                 foreach (var anim in _previewAvatar.GetComponentsInChildren<Animator>(true))
                     anim.enabled = false;

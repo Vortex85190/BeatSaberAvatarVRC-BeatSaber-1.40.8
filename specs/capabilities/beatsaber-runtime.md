@@ -8,7 +8,7 @@
 
 ### R1. Bundle Loading & Runtime Self-Healing
 - **THE SYSTEM SHALL** discover `.vrcbs` bundles in `<BeatSaber>\VrcAvatars\` and `D:\BSManager\SharedContent\VrcAvatars\` (deduplicated by filename).
-- **WHEN** loading a `.vrcbs` bundle, **THE SYSTEM SHALL** deserialize `vrcbs_manifest.json`, instantiate the prefab with `DontDestroyOnLoad`, run `RebindDuplicateClothingArmatures` (including ancestor-walk reparenting for bags/belts/straps) so older exports also work cleanly, and invoke optional `AssetBundleLoadingTools.ShaderRepair` via reflection if any material shader is unsupported.
+- **WHEN** loading a `.vrcbs` bundle (both for the live avatar and the Miniature T-Pose preview), **THE SYSTEM SHALL** deserialize `vrcbs_manifest.json`, instantiate the prefab with `DontDestroyOnLoad` (for live), run `AvatarLoader.RebindDuplicateClothingArmatures` (excluding clothing/`Physic` containers, enforcing `< 0.25m` proximity matching, and runtime-healing older bundles where `Bag_Physic` was bound to a `Physic/Bag_Physic` holder), and invoke optional `AssetBundleLoadingTools.ShaderRepair` via reflection if any material shader is unsupported.
 
 ### R2. 3-Point Procedural IK (No FBT Required) & FPFC Pose
 - **WHEN** in Gameplay, **THE SYSTEM SHALL** track head and hands via `PlayerTransforms`; **WHEN** in Menu, via `MenuPlayerController` (reflection-safe); with `UnityEngine.XR.InputDevices` + `Camera.main` fallback.

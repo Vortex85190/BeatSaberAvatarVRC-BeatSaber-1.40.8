@@ -967,8 +967,11 @@ namespace VRC2BeatSaber.Editor
             Transform mainHips = anim.GetBoneTransform(HumanBodyBones.Hips);
             if (mainHips == null) return 0;
 
-            // Identify any secondary clothing Armature roots anywhere in the avatar (including nested inside Head/Armature!)
+            // Identify any secondary clothing Armature roots AND their enclosing clothing containers
+            // (e.g. Furality_Ultra parented under Head, plus Physic/Contact holder folders!)
+            // so CollectMainSkeleton NEVER mistakes utility holders (like Physic/Bag_Physic at y=0) for real bones!
             var secondaryArmatures = new HashSet<Transform>();
+            var excludedContainers = new HashSet<Transform>();
             foreach (var tr in root.GetComponentsInChildren<Transform>(true))
             {
                 if (tr == root || tr == mainHips || tr == mainHips.parent) continue;
@@ -976,10 +979,32 @@ namespace VRC2BeatSaber.Editor
                 bool isSecondaryArmature = lower.Contains("armature")
                     || (lower == "hips" && tr != mainHips);
                 if (isSecondaryArmature)
+                {
                     secondaryArmatures.Add(tr);
+                    excludedContainers.Add(tr);
+                    // Exclude the clothing prefab root wrapper (e.g. Furality_Ultra) if it isn't the avatar root or main skeleton root
+                    if (tr.parent != null && tr.parent != root && tr.parent != mainHips && tr.parent != mainHips.parent)
+                    {
+                        bool parentIsHumanoid = false;
+                        foreach (HumanBodyBones hb in Enum.GetValues(typeof(HumanBodyBones)))
+                        {
+                            if (hb != HumanBodyBones.LastBone && anim.GetBoneTransform(hb) == tr.parent)
+                            {
+                                parentIsHumanoid = true;
+                                break;
+                            }
+                        }
+                        if (!parentIsHumanoid)
+                            excludedContainers.Add(tr.parent);
+                    }
+                }
+                else if (lower == "physic" || lower == "physics" || lower == "colliders" || lower.Contains("contact"))
+                {
+                    excludedContainers.Add(tr);
+                }
             }
 
-            // Build canonical bone lookup strictly from the main Humanoid skeleton (skipping secondary armatures!)
+            // Build canonical bone lookup strictly from the main Humanoid skeleton (skipping secondary armatures & clothing containers!)
             var mainBonesExact = new Dictionary<string, Transform>(StringComparer.OrdinalIgnoreCase);
             var mainBonesNorm = new Dictionary<string, Transform>(StringComparer.OrdinalIgnoreCase);
             var mainBoneSet = new HashSet<Transform>();
@@ -996,14 +1021,19 @@ namespace VRC2BeatSaber.Editor
                 if (!string.IsNullOrEmpty(norm) && !mainBonesNorm.ContainsKey(norm)) mainBonesNorm[norm] = b;
             }
 
-            // Priority 2: Walk mainHips hierarchy (for fingers, ears, tail, toes, etc.), stopping at secondary armatures
+            // Priority 2: Walk mainHips hierarchy (for fingers, ears, tail, toes, etc.), stopping at secondary armatures & clothing containers
             void CollectMainSkeleton(Transform cur)
             {
-                if (cur == null || secondaryArmatures.Contains(cur)) return;
-                mainBoneSet.Add(cur);
-                if (!mainBonesExact.ContainsKey(cur.name)) mainBonesExact[cur.name] = cur;
-                string norm = NormalizeBoneName(cur.name);
-                if (!string.IsNullOrEmpty(norm) && !mainBonesNorm.ContainsKey(norm)) mainBonesNorm[norm] = cur;
+                if (cur == null || excludedContainers.Contains(cur) || secondaryArmatures.Contains(cur)) return;
+                // Never treat a mesh Renderer GameObject as a canonical bone target
+                bool isRendererObj = cur.GetComponent<Renderer>() != null;
+                if (!isRendererObj)
+                {
+                    mainBoneSet.Add(cur);
+                    if (!mainBonesExact.ContainsKey(cur.name)) mainBonesExact[cur.name] = cur;
+                    string norm = NormalizeBoneName(cur.name);
+                    if (!string.IsNullOrEmpty(norm) && !mainBonesNorm.ContainsKey(norm)) mainBonesNorm[norm] = cur;
+                }
 
                 for (int i = 0; i < cur.childCount; i++)
                     CollectMainSkeleton(cur.GetChild(i));
@@ -1012,6 +1042,10 @@ namespace VRC2BeatSaber.Editor
 
             // Also register canonical Humanoid aliases so differently named clothing bones match (e.g. LeftUpperArm <-> upper_arm.L)
             RegisterHumanoidAliases(anim, mainBonesNorm);
+
+            Transform mainUpperChest = anim.GetBoneTransform(HumanBodyBones.UpperChest)
+                ?? anim.GetBoneTransform(HumanBodyBones.Chest)
+                ?? mainHips;
 
             int reboundCount = 0;
             var reparentUniqueBones = new List<(Transform childBone, Transform targetMainParent)>();
@@ -1029,7 +1063,8 @@ namespace VRC2BeatSaber.Editor
                     if (b == null || mainBoneSet.Contains(b)) continue;
 
                     Transform match = FindMatchingMainBone(b.name, mainBonesExact, mainBonesNorm);
-                    if (match != null)
+                    // World-space pose proximity guard: NEVER bind a bone to a distant namesake (e.g. Physic/Bag_Physic at y=0 vs real Bag_Physic at y=1.4m!)
+                    if (match != null && Vector3.Distance(b.position, match.position) < 0.25f)
                     {
                         bones[i] = match;
                         changed = true;
@@ -1037,14 +1072,20 @@ namespace VRC2BeatSaber.Editor
                     }
                     else if (b.parent != null && !mainBoneSet.Contains(b.parent))
                     {
-                        // Walk up unique clothing bone chain (e.g. Bag_Physic -> Bag -> upperchest)
+                        // Walk up unique clothing bone chain (e.g. Bag_Physic -> upperchest, or FlagJig -> Ultra_Armature)
                         // until we find the nearest ancestor matching a bone on the main Armature!
                         Transform topUnique = b;
                         Transform targetMainParent = null;
                         while (topUnique.parent != null && topUnique.parent != root && !mainBoneSet.Contains(topUnique.parent))
                         {
+                            if (secondaryArmatures.Contains(topUnique.parent))
+                            {
+                                // Unique chain attached directly under Ultra_Armature (e.g. FlagJig) -> attach to upperChest/hips
+                                targetMainParent = mainUpperChest;
+                                break;
+                            }
                             Transform parentMatch = FindMatchingMainBone(topUnique.parent.name, mainBonesExact, mainBonesNorm);
-                            if (parentMatch != null)
+                            if (parentMatch != null && Vector3.Distance(topUnique.parent.position, parentMatch.position) < 0.25f)
                             {
                                 targetMainParent = parentMatch;
                                 break;

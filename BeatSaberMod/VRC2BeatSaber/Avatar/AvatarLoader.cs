@@ -197,7 +197,7 @@ namespace VRC2BeatSaber.Avatar
             }
         }
 
-        private int RebindDuplicateClothingArmatures(Transform root, VrcBsAvatarManifest manifest)
+        public static int RebindDuplicateClothingArmatures(Transform root, VrcBsAvatarManifest manifest)
         {
             if (root == null || manifest?.bones == null) return 0;
 
@@ -205,14 +205,54 @@ namespace VRC2BeatSaber.Avatar
             Transform mainHips = F(manifest.bones.hips);
             if (mainHips == null) return 0;
 
-            // Detect any secondary Armature or duplicate hips anywhere under root (even nested inside Head or Armature!)
+            var humanoidSet = new HashSet<Transform>();
+            void AddH(Transform t) { if (t != null) humanoidSet.Add(t); }
+            AddH(mainHips);
+            AddH(F(manifest.bones.spine));
+            AddH(F(manifest.bones.chest));
+            AddH(F(manifest.bones.upperChest));
+            AddH(F(manifest.bones.neck));
+            AddH(F(manifest.bones.head));
+            AddH(F(manifest.bones.leftShoulder));
+            AddH(F(manifest.bones.leftUpperArm));
+            AddH(F(manifest.bones.leftLowerArm));
+            AddH(F(manifest.bones.leftHand));
+            AddH(F(manifest.bones.rightShoulder));
+            AddH(F(manifest.bones.rightUpperArm));
+            AddH(F(manifest.bones.rightLowerArm));
+            AddH(F(manifest.bones.rightHand));
+            AddH(F(manifest.bones.leftUpperLeg));
+            AddH(F(manifest.bones.leftLowerLeg));
+            AddH(F(manifest.bones.leftFoot));
+            AddH(F(manifest.bones.rightUpperLeg));
+            AddH(F(manifest.bones.rightLowerLeg));
+            AddH(F(manifest.bones.rightFoot));
+
+            Transform mainUpperChest = F(manifest.bones.upperChest) ?? F(manifest.bones.chest) ?? mainHips;
+
+            // Detect secondary Armatures AND enclosing clothing/Physic containers so Physic/Bag_Physic at y=0
+            // is NEVER treated as a canonical skeleton bone!
             var secondaryRoots = new HashSet<Transform>();
-            foreach (var tr in root.GetComponentsInChildren<Transform>(true))
+            var excludedContainers = new HashSet<Transform>();
+            var allTransforms = root.GetComponentsInChildren<Transform>(true);
+
+            foreach (var tr in allTransforms)
             {
                 if (tr == root || tr == mainHips || tr == mainHips.parent) continue;
                 string lower = tr.name.ToLowerInvariant();
                 if (lower.Contains("armature") || (lower == "hips" && tr != mainHips))
+                {
                     secondaryRoots.Add(tr);
+                    excludedContainers.Add(tr);
+                    if (tr.parent != null && tr.parent != root && tr.parent != mainHips && tr.parent != mainHips.parent && !humanoidSet.Contains(tr.parent))
+                    {
+                        excludedContainers.Add(tr.parent);
+                    }
+                }
+                else if (lower == "physic" || lower == "physics" || lower == "colliders" || lower.Contains("contact"))
+                {
+                    excludedContainers.Add(tr);
+                }
             }
 
             var mainSet = new HashSet<Transform>();
@@ -228,33 +268,14 @@ namespace VRC2BeatSaber.Avatar
                 if (!string.IsNullOrEmpty(n) && !mainNorm.ContainsKey(n)) mainNorm[n] = t;
             }
 
-            // Register manifest Humanoid bones first
-            Register(mainHips);
-            Register(F(manifest.bones.spine));
-            Register(F(manifest.bones.chest));
-            Register(F(manifest.bones.upperChest));
-            Register(F(manifest.bones.neck));
-            Register(F(manifest.bones.head));
-            Register(F(manifest.bones.leftShoulder));
-            Register(F(manifest.bones.leftUpperArm));
-            Register(F(manifest.bones.leftLowerArm));
-            Register(F(manifest.bones.leftHand));
-            Register(F(manifest.bones.rightShoulder));
-            Register(F(manifest.bones.rightUpperArm));
-            Register(F(manifest.bones.rightLowerArm));
-            Register(F(manifest.bones.rightHand));
-            Register(F(manifest.bones.leftUpperLeg));
-            Register(F(manifest.bones.leftLowerLeg));
-            Register(F(manifest.bones.leftFoot));
-            Register(F(manifest.bones.rightUpperLeg));
-            Register(F(manifest.bones.rightLowerLeg));
-            Register(F(manifest.bones.rightFoot));
+            foreach (var h in humanoidSet) Register(h);
 
-            // Walk mainHips hierarchy (fingers, ears, tail, etc.), stopping at secondary armatures
+            // Walk mainHips hierarchy (fingers, ears, tail, etc.), stopping at secondary armatures & Physic/clothing containers
             void WalkMain(Transform cur)
             {
-                if (cur == null || secondaryRoots.Contains(cur)) return;
-                Register(cur);
+                if (cur == null || secondaryRoots.Contains(cur) || excludedContainers.Contains(cur)) return;
+                if (cur.GetComponent<Renderer>() == null)
+                    Register(cur);
                 for (int i = 0; i < cur.childCount; i++)
                     WalkMain(cur.GetChild(i));
             }
@@ -277,6 +298,36 @@ namespace VRC2BeatSaber.Avatar
                 return null;
             }
 
+            // Helper to heal older .vrcbs exports where a bone (e.g. Bag_Physic) was mistakenly bound
+            // to an empty Physic/Bag_Physic holder at (0,0,0) instead of the real bone inside Ultra_Armature!
+            bool IsInsidePhysicHolder(Transform t)
+            {
+                Transform p = t != null ? t.parent : null;
+                while (p != null && p != root)
+                {
+                    string pl = p.name.ToLowerInvariant();
+                    if (pl == "physic" || pl == "physics") return true;
+                    p = p.parent;
+                }
+                return false;
+            }
+
+            Transform FindRealBoneCandidate(Transform wrongHolder)
+            {
+                if (wrongHolder == null) return null;
+                Transform best = null;
+                foreach (var tr in allTransforms)
+                {
+                    if (tr == null || tr == wrongHolder) continue;
+                    if (!string.Equals(tr.name, wrongHolder.name, StringComparison.OrdinalIgnoreCase)) continue;
+                    if (IsInsidePhysicHolder(tr)) continue;
+                    if (tr.GetComponent<Renderer>() != null) continue;
+                    best = tr;
+                    break;
+                }
+                return best;
+            }
+
             int rebound = 0;
             var reparentUnique = new List<(Transform child, Transform targetParent)>();
 
@@ -289,10 +340,26 @@ namespace VRC2BeatSaber.Avatar
                 for (int i = 0; i < bones.Length; i++)
                 {
                     Transform b = bones[i];
-                    if (b == null || mainSet.Contains(b)) continue;
+                    if (b == null) continue;
+
+                    // Runtime self-heal for older .vrcbs bundles: repair Physic/Bag_Physic -> real upperchest/Bag_Physic!
+                    if (IsInsidePhysicHolder(b))
+                    {
+                        Transform realBone = FindRealBoneCandidate(b);
+                        if (realBone != null)
+                        {
+                            bones[i] = realBone;
+                            b = realBone;
+                            changed = true;
+                            rebound++;
+                        }
+                    }
+
+                    if (mainSet.Contains(b)) continue;
 
                     Transform match = FindMatch(b.name);
-                    if (match != null)
+                    // World-space pose proximity guard (< 0.25m) prevents binding a bone to an unrelated namesake!
+                    if (match != null && Vector3.Distance(b.position, match.position) < 0.25f)
                     {
                         bones[i] = match;
                         changed = true;
@@ -300,14 +367,18 @@ namespace VRC2BeatSaber.Avatar
                     }
                     else if (b.parent != null && !mainSet.Contains(b.parent))
                     {
-                        // Walk up unique clothing bone chain (e.g. Bag_Physic -> Bag -> Ultra_Armature/.../upperchest)
-                        // until we hit the nearest secondary bone that matches a main Armature bone!
+                        // Walk up unique clothing bone chain (e.g. Bag_Physic -> upperchest, FlagJig -> Ultra_Armature)
                         Transform topUnique = b;
                         Transform targetMainParent = null;
                         while (topUnique.parent != null && topUnique.parent != root && !mainSet.Contains(topUnique.parent))
                         {
+                            if (secondaryRoots.Contains(topUnique.parent))
+                            {
+                                targetMainParent = mainUpperChest;
+                                break;
+                            }
                             Transform pm = FindMatch(topUnique.parent.name);
-                            if (pm != null)
+                            if (pm != null && Vector3.Distance(topUnique.parent.position, pm.position) < 0.25f)
                             {
                                 targetMainParent = pm;
                                 break;
