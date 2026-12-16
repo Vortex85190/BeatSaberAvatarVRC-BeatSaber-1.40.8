@@ -17,7 +17,7 @@
   4. **PhysBones & Visuel**: PhysBones toggle/intensity/gravity/colliders, Tail Floor Collider toggle (`EnableTailFloorCollider`), dedicated Tail section header + `Reset Queue` button, Tail Position (`Hauteur Queue - Bas / + Haut`, `Direction Queue - Gauche / + Droite`), Repeating Auto-Wag (`EnableTailWag`, `TailWagSpeed`, `TailWagAmplitude`, `TailWagVertical`), 1st-person body/head visibility, Show in Menu, Keep 3D Mirror in Main Menu, Toon Brightness & Beat Saber Bloom sliders.
 
 ### U2. Real 3D Mirror (`VrcAvatarMirror`)
-- **WHEN** the `VRC Avatar` mod menu is open (or `ShowMenuMirrorPreview` is enabled in the main menu), **THE SYSTEM SHALL** display a low-GPU 3D mirror (`512x768`, 1x AA, HDR/MSAA/occlusion off, manual throttled 30 Hz `Render()`, horizontally mirrored UV) framed to the right of the menu (`VRC2BS_MirrorCamera`), showing the player's full reflected avatar including head, ears, visor, LipSync mouth, and PhysBones, excluding UI layer 5.
+- **WHEN** the `VRC Avatar` mod menu is open (or `ShowMenuMirrorPreview` is enabled in the main menu), **THE SYSTEM SHALL** display a low-GPU 3D mirror (`512x768`, 1x AA, HDR/MSAA/occlusion off, manual throttled 30 Hz `Render()`, horizontally mirrored UV) framed to the right of the menu (`VRC2BS_MirrorCamera`), isolating **only** the avatar's renderers onto layer `30` during `_mirrorCam.Render()` (restored in `finally`) so Beat Saber's environment, walls, blue fog planes, and UI never obscure the reflection while showing the full head, ears, visor, LipSync mouth, and PhysBones.
 - **WHEN** entering a gameplay song, **THE SYSTEM SHALL** immediately disable the mirror and its camera (`0 FPS` gameplay overhead).
 
 ### U3. Miniature Rotating T-Pose Preview (`VrcAvatarMiniaturePreview`)

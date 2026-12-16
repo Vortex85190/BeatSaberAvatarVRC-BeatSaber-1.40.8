@@ -11,6 +11,8 @@ namespace VRC2BeatSaber.UI
     public class VrcAvatarMirror : MonoBehaviour
     {
         public const string MirrorCameraName = "VRC2BS_MirrorCamera";
+        private const int MirrorOnlyLayer = 30;
+        private const int MirrorOnlyMask = 1 << MirrorOnlyLayer;
 
         private GameObject _mirrorRoot;
         private Camera _mirrorCam;
@@ -20,6 +22,8 @@ namespace VRC2BeatSaber.UI
         private bool _isVisible;
 
         private Transform _avatarTarget;
+        private Renderer[] _cachedAvatarRenderers;
+        private int[] _savedAvatarLayers;
         private bool _isMenuOpen;
         private bool _keepInMainMenu;
         private float _renderTimer;
@@ -30,6 +34,16 @@ namespace VRC2BeatSaber.UI
         public void SetAvatarTarget(Transform avatarRoot)
         {
             _avatarTarget = avatarRoot;
+            if (_avatarTarget != null)
+            {
+                _cachedAvatarRenderers = _avatarTarget.GetComponentsInChildren<Renderer>(true);
+                _savedAvatarLayers = new int[_cachedAvatarRenderers.Length];
+            }
+            else
+            {
+                _cachedAvatarRenderers = null;
+                _savedAvatarLayers = null;
+            }
         }
 
         public void SetMenuOpen(bool open)
@@ -121,8 +135,8 @@ namespace VRC2BeatSaber.UI
             _mirrorCam.useOcclusionCulling = false;
             _mirrorCam.depth = -10f;
             _mirrorCam.enabled = false; // Manual throttled Render() in LateUpdate
-            // Exclude UI layer (5) so menus don't cover your reflection!
-            _mirrorCam.cullingMask = ~(1 << 5);
+            // Render ONLY the isolated avatar layer (zero Beat Saber environment / fog planes / UI occlusion!)
+            _mirrorCam.cullingMask = MirrorOnlyMask;
         }
 
         private void SetActiveInternal(bool active)
@@ -158,7 +172,36 @@ namespace VRC2BeatSaber.UI
 
             _mirrorCam.transform.position = camPos;
             _mirrorCam.transform.LookAt(lookCenter, Vector3.up);
-            _mirrorCam.Render();
+
+            // Isolate ONLY the avatar's renderers onto MirrorOnlyLayer during this render pass
+            // so Beat Saber's environment/walls/blue fog planes NEVER obscure the reflection!
+            var renderers = _cachedAvatarRenderers;
+            var savedLayers = _savedAvatarLayers;
+            if (renderers == null || savedLayers == null) return;
+
+            int count = renderers.Length;
+            try
+            {
+                for (int i = 0; i < count; i++)
+                {
+                    var r = renderers[i];
+                    if (r == null) continue;
+                    var go = r.gameObject;
+                    savedLayers[i] = go.layer;
+                    go.layer = MirrorOnlyLayer;
+                }
+
+                _mirrorCam.Render();
+            }
+            finally
+            {
+                for (int i = 0; i < count; i++)
+                {
+                    var r = renderers[i];
+                    if (r == null) continue;
+                    r.gameObject.layer = savedLayers[i];
+                }
+            }
         }
 
         private static void DestroyCollider(GameObject go)
