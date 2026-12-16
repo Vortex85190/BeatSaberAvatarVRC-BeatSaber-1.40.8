@@ -145,6 +145,7 @@ namespace VRC2BeatSaber.IK
             SetupBlinkTargets(manifest);
             CacheRenderersAndMaterials();
             ApplyVisualSettings();
+            ApplyQualitySettings();
         }
 
         private void OnEnable()
@@ -394,6 +395,62 @@ namespace VRC2BeatSaber.IK
                     mat.SetFloat(BrightnessId, Mathf.Clamp(cfg.AvatarBrightness, 0.25f, 2.0f));
                 if (mat.HasProperty(BloomAlphaId))
                     mat.SetFloat(BloomAlphaId, Mathf.Clamp01(cfg.AvatarBloom));
+            }
+        }
+
+        /// <summary>
+        /// Applies live in-game avatar rendering quality (skinning bone quality + texture sharpness/aniso)
+        /// without requiring any avatar reload.
+        /// </summary>
+        public void ApplyQualitySettings()
+        {
+            string q = (PluginConfig.Instance?.AvatarQuality ?? "Haute").Trim();
+            SkinQuality skinQuality;
+            int aniso;
+            float mipBias;
+
+            if (q.Equals("Basse", StringComparison.OrdinalIgnoreCase))
+            {
+                skinQuality = SkinQuality.Bone2;
+                aniso = 1;
+                mipBias = 0.5f;
+            }
+            else if (q.Equals("Moyenne", StringComparison.OrdinalIgnoreCase))
+            {
+                skinQuality = SkinQuality.Bone2;
+                aniso = 4;
+                mipBias = 0f;
+            }
+            else if (q.Equals("Ultra", StringComparison.OrdinalIgnoreCase))
+            {
+                skinQuality = SkinQuality.Bone4;
+                aniso = 16;
+                mipBias = -0.6f;
+            }
+            else // "Haute"
+            {
+                skinQuality = SkinQuality.Bone4;
+                aniso = 8;
+                mipBias = -0.35f;
+            }
+
+            for (int i = 0; i < _allRenderers.Count; i++)
+            {
+                if (_allRenderers[i] is SkinnedMeshRenderer smr)
+                    smr.quality = skinQuality;
+            }
+
+            var seenTex = new HashSet<Texture>();
+            for (int i = 0; i < _allMaterials.Count; i++)
+            {
+                var mat = _allMaterials[i];
+                if (mat == null) continue;
+                Texture mainTex = mat.mainTexture;
+                if (mainTex != null && seenTex.Add(mainTex))
+                {
+                    mainTex.anisoLevel = aniso;
+                    mainTex.mipMapBias = mipBias;
+                }
             }
         }
 

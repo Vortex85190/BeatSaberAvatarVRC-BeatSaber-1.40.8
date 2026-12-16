@@ -46,5 +46,11 @@
 - **THE SYSTEM SHALL** configure all loaded avatar renderers with `shadowCastingMode = Off`, `receiveShadows = false`, `lightProbeUsage = Off`, `reflectionProbeUsage = Off`, `motionVectorGenerationMode = ForceNoMotion`, and `updateWhenOffscreen = false` paired with expanded static `localBounds` (`2.6m` cube).
 - **THE SYSTEM SHALL** cache camera classification by `Camera.GetInstanceID()`, use squared distance checks (`sqrMagnitude`) in `OnCameraPreCull`, precompute PhysBone pull rates at `Initialize()` (zero `Mathf.Pow` per bone), and skip `Vector3.Slerp` at full `1.0x` intensity.
 
+### R8. Live In-Game Quality Presets (`Basse` / `Moyenne` / `Haute` / `Ultra`)
+- **WHEN** `AvatarQuality` changes, **THE SYSTEM SHALL** update live without avatar reload: 3D Mirror resolution/MSAA/rate (`512x768 1x 30Hz` → `768x1152 2x 30Hz` → `1024x1536 2x 36Hz` [default] → `1440x2160 4x 45Hz`), avatar `SkinQuality` (`Bone2`/`Bone4`), texture `anisoLevel` (`1/4/8/16`) & `mipMapBias` (`+0.5/0/-0.35/-0.6`), and PhysBone update cadence (`45Hz`/`60Hz`/native VR Hz).
+
+### R9. Beat Saber Map-Reactive AudioLink (`AvatarAudioLinkController`)
+- **WHEN** `EnableAudioLink` is true, **THE SYSTEM SHALL** analyze live Beat Saber map & menu music via 0-GC 64-bin FFT (`AudioListener.GetSpectrumData`) split into the 4 VRChat AudioLink bands (Bass / LowMid / HighMid / Treble) with zero hard dependency on `AudioLink.dll`, publishing global `_VrcBsAudioBands` + `_VrcBsAudioGlobalIntensity` shader uniforms AND modulating `_EmissionStrength`/`_EmissionBloom` on legacy `.vrcbs` emissive materials.
+
 ## Approved Roadmap (Planned Changes)
 - **Full-Body Tracking (FBT)**: Explicitly deferred / out of scope for now to prioritize maximum VR FPS.

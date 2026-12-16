@@ -62,7 +62,10 @@ namespace VRC2BeatSaber.Configuration
         public virtual float TailWagAmplitude { get; set; } = 16.0f;
         public virtual float TailWagVertical { get; set; } = 4.0f;
 
-        // Visuals (VRCBS/BeatSaberToon runtime tweak)
+        // Visuals & AudioLink (VRCBS/BeatSaberToon runtime tweak + Beat Saber music reactivity)
+        public virtual string AvatarQuality { get; set; } = "Haute"; // "Basse", "Moyenne", "Haute", "Ultra"
+        public virtual bool EnableAudioLink { get; set; } = true;
+        public virtual float AudioLinkIntensity { get; set; } = 1.0f;
         public virtual float AvatarBrightness { get; set; } = 1.0f;
         public virtual float AvatarBloom { get; set; } = 0.0f;
         public virtual bool EnableEyeBlink { get; set; } = true;

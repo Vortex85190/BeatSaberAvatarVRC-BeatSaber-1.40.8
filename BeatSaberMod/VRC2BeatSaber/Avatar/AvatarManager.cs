@@ -178,6 +178,14 @@ namespace VRC2BeatSaber.Avatar
             CurrentAvatar?.IKController?.ApplyVisualSettings();
         }
 
+        public void NotifyQualityConfigChanged()
+        {
+            string q = PluginConfig.Instance?.AvatarQuality ?? "Haute";
+            CurrentAvatar?.IKController?.ApplyQualitySettings();
+            CurrentAvatar?.PhysBones?.SetQualityPreset(q);
+            Mirror?.ApplyQuality(q);
+        }
+
         public void BindMenuScene(Transform head, Transform leftHand, Transform rightHand)
         {
             _activePlayerTransforms = null;

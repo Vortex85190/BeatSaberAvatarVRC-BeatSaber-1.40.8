@@ -171,6 +171,26 @@ try {
     Assert-Near "EvaluateStepArc(1.0, 0.10) == 0.0" ([float]$evalStep.Invoke($null, @([float]1.0, [float]0.10))) 0.0 0.0001
 
     # ------------------------------------------------------------------
+    # Test 5d: AvatarAudioLinkController.EvaluateFourBands (4-band FFT split)
+    # ------------------------------------------------------------------
+    $alType = $bsAsm.GetType("VRC2BeatSaber.Audio.AvatarAudioLinkController")
+    $evalBands = $alType.GetMethod("EvaluateFourBands", [System.Reflection.BindingFlags]"NonPublic,Static")
+    Assert-True "AvatarAudioLinkController.EvaluateFourBands method found" ($null -ne $evalBands)
+    $bassSpec = [System.Array]::CreateInstance([float], 64)
+    $bassSpec[1] = [float]0.6; $bassSpec[2] = [float]0.6; $bassSpec[3] = [float]0.6
+    $alArgs = [System.Array]::CreateInstance([object], 5)
+    $alArgs[0] = $bassSpec; $alArgs[1] = [float]0; $alArgs[2] = [float]0; $alArgs[3] = [float]0; $alArgs[4] = [float]0
+    $evalBands.Invoke($null, $alArgs) | Out-Null
+    Assert-True "AudioLink bass impulse drives Band 0 > 0.5 and Treble == 0" ($alArgs[1] -gt 0.5 -and $alArgs[4] -lt 0.001) "bass=$($alArgs[1]) treble=$($alArgs[4])"
+
+    $trebleSpec = [System.Array]::CreateInstance([float], 64)
+    for ($ti = 24; $ti -lt 40; $ti++) { $trebleSpec[$ti] = [float]0.25 }
+    $alArgs2 = [System.Array]::CreateInstance([object], 5)
+    $alArgs2[0] = $trebleSpec; $alArgs2[1] = [float]0; $alArgs2[2] = [float]0; $alArgs2[3] = [float]0; $alArgs2[4] = [float]0
+    $evalBands.Invoke($null, $alArgs2) | Out-Null
+    Assert-True "AudioLink treble impulse drives Band 3 > 0.4 and Bass == 0" ($alArgs2[4] -gt 0.4 -and $alArgs2[1] -lt 0.001) "bass=$($alArgs2[1]) treble=$($alArgs2[4])"
+
+    # ------------------------------------------------------------------
     # Test 6: Unity Plugin ReadYamlCurve direct execution on Skylar Avatar.unity
     # ------------------------------------------------------------------
     if ((Test-Path $unityVerifyDll) -and (Test-Path $SkylarScene)) {

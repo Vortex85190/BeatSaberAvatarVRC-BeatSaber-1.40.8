@@ -27,9 +27,76 @@ namespace VRC2BeatSaber.UI
         private bool _isMenuOpen;
         private bool _keepInMainMenu;
         private float _renderTimer;
-        private const float MirrorRenderInterval = 1f / 30f; // 30 Hz throttled manual render (~85% GPU savings!)
+        private float _renderInterval = 1f / 36f;
+        private int _rtWidth = 1024;
+        private int _rtHeight = 1536;
+        private int _rtAntiAliasing = 2;
 
         public bool IsMirrorActive => _isVisible;
+
+        public void ApplyQuality(string qualityPreset)
+        {
+            string q = (qualityPreset ?? "Haute").Trim();
+            int w, h, aa;
+            float hz;
+
+            if (q.Equals("Basse", System.StringComparison.OrdinalIgnoreCase))
+            {
+                w = 512; h = 768; aa = 1; hz = 30f;
+            }
+            else if (q.Equals("Moyenne", System.StringComparison.OrdinalIgnoreCase))
+            {
+                w = 768; h = 1152; aa = 2; hz = 30f;
+            }
+            else if (q.Equals("Ultra", System.StringComparison.OrdinalIgnoreCase))
+            {
+                w = 1440; h = 2160; aa = 4; hz = 45f;
+            }
+            else // "Haute" (crisp default with avatar-only layer = very fast!)
+            {
+                w = 1024; h = 1536; aa = 2; hz = 36f;
+            }
+
+            _renderInterval = 1f / hz;
+            if (w == _rtWidth && h == _rtHeight && aa == _rtAntiAliasing && _renderTexture != null)
+                return;
+
+            _rtWidth = w;
+            _rtHeight = h;
+            _rtAntiAliasing = aa;
+
+            if (_mirrorRoot != null)
+            {
+                RebuildRenderTexture();
+            }
+        }
+
+        private void RebuildRenderTexture()
+        {
+            if (_mirrorCam != null) _mirrorCam.targetTexture = null;
+            if (_renderTexture != null)
+            {
+                _renderTexture.Release();
+                Destroy(_renderTexture);
+                _renderTexture = null;
+            }
+
+            _renderTexture = new RenderTexture(_rtWidth, _rtHeight, 16, RenderTextureFormat.ARGB32)
+            {
+                name = "VRC2BS_MirrorRT",
+                antiAliasing = _rtAntiAliasing,
+                filterMode = FilterMode.Bilinear
+            };
+            _renderTexture.Create();
+
+            if (_mirrorMat != null) _mirrorMat.mainTexture = _renderTexture;
+            if (_mirrorCam != null)
+            {
+                _mirrorCam.targetTexture = _renderTexture;
+                _mirrorCam.allowMSAA = _rtAntiAliasing > 1;
+            }
+            _renderTimer = _renderInterval;
+        }
 
         public void SetAvatarTarget(Transform avatarRoot)
         {
@@ -81,11 +148,13 @@ namespace VRC2BeatSaber.UI
             _mirrorRoot.transform.position = new Vector3(2.10f, 1.32f, 2.25f);
             _mirrorRoot.transform.rotation = Quaternion.Euler(0f, 34f, 0f);
 
-            // Lightweight VR-friendly RenderTexture (512x768, 1x AA -> ~85% less GPU cost than 1024x1536 2x MSAA!)
-            _renderTexture = new RenderTexture(512, 768, 16, RenderTextureFormat.ARGB32)
+            // RenderTexture sized by active AvatarQuality preset (avatar-only layer 30 -> crisp & fast!)
+            ApplyQuality(Configuration.PluginConfig.Instance?.AvatarQuality);
+            _renderTexture = new RenderTexture(_rtWidth, _rtHeight, 16, RenderTextureFormat.ARGB32)
             {
                 name = "VRC2BS_MirrorRT",
-                antiAliasing = 1
+                antiAliasing = _rtAntiAliasing,
+                filterMode = FilterMode.Bilinear
             };
             _renderTexture.Create();
 
@@ -131,7 +200,7 @@ namespace VRC2BeatSaber.UI
             _mirrorCam.farClipPlane = 8f;
             _mirrorCam.stereoTargetEye = StereoTargetEyeMask.None;
             _mirrorCam.allowHDR = false;
-            _mirrorCam.allowMSAA = false;
+            _mirrorCam.allowMSAA = _rtAntiAliasing > 1;
             _mirrorCam.useOcclusionCulling = false;
             _mirrorCam.depth = -10f;
             _mirrorCam.enabled = false; // Manual throttled Render() in LateUpdate
@@ -143,7 +212,7 @@ namespace VRC2BeatSaber.UI
         {
             if (active) EnsureCreated();
             _isVisible = active;
-            _renderTimer = MirrorRenderInterval; // Render immediately on next frame
+            _renderTimer = _renderInterval; // Render immediately on next frame
             if (_mirrorRoot != null)
                 _mirrorRoot.SetActive(active);
             if (_mirrorCam != null)
@@ -155,7 +224,7 @@ namespace VRC2BeatSaber.UI
             if (!_isVisible || _mirrorCam == null || _avatarTarget == null) return;
 
             _renderTimer += Time.unscaledDeltaTime;
-            if (_renderTimer < MirrorRenderInterval) return;
+            if (_renderTimer < _renderInterval) return;
             _renderTimer = 0f;
 
             // Keep mirror camera cleanly framed on the avatar from the front (~2.5m away)

@@ -71,6 +71,19 @@ namespace VRC2BeatSaber.Physics
         private readonly List<RuntimeChain> _chains = new List<RuntimeChain>();
         private bool _isBuilt;
         private float _wagPhase;
+        private float _stepAccum;
+        private float _minStepInterval; // 0 = native VR Hz (Haute/Ultra), 1/60 (Moyenne), 1/45 (Basse)
+
+        public void SetQualityPreset(string qualityPreset)
+        {
+            string q = (qualityPreset ?? "Haute").Trim();
+            if (q.Equals("Basse", StringComparison.OrdinalIgnoreCase))
+                _minStepInterval = 1f / 45f;
+            else if (q.Equals("Moyenne", StringComparison.OrdinalIgnoreCase))
+                _minStepInterval = 1f / 60f;
+            else
+                _minStepInterval = 0f; // Native 72/90/120/144 Hz
+        }
 
         public int ActiveChainCount => _chains.Count;
         public int ActiveBoneCount { get; private set; }
@@ -467,6 +480,14 @@ namespace VRC2BeatSaber.Physics
         public void StepSimulation(float deltaTime, float floorY = 0f)
         {
             if (!_isBuilt) return;
+
+            if (_minStepInterval > 0f)
+            {
+                _stepAccum += deltaTime;
+                if (_stepAccum < _minStepInterval) return;
+                deltaTime = _stepAccum;
+                _stepAccum = 0f;
+            }
 
             var cfg = PluginConfig.Instance;
             float dt = Mathf.Clamp(deltaTime, 0.001f, 0.04f);

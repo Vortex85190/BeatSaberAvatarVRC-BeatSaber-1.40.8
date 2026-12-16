@@ -29,6 +29,11 @@ Shader "VRCBS/BeatSaberToon"
         [HDR] _EmissionColor ("Emission Color", Color) = (0, 0, 0, 1)
         _EmissionStrength ("Emission Strength", Range(0.0, 4.0)) = 1.0
 
+        [Header(AudioLink Beat Saber Music)]
+        [Toggle] _AudioLinkEnabled ("Enable AudioLink", Float) = 0
+        _AudioLinkStrength ("AudioLink Boost", Range(0.0, 4.0)) = 1.6
+        _AudioLinkBand ("AudioLink Band (0=Bass 1=LowMid 2=HighMid 3=Treble)", Range(0, 3)) = 0
+
         [Header(Beat Saber Bloom and Cutout)]
         _BloomAlpha ("Base Bloom Alpha", Range(0.0, 1.0)) = 0.0
         _EmissionBloom ("Emission Bloom", Range(0.0, 1.0)) = 0.25
@@ -86,6 +91,12 @@ Shader "VRCBS/BeatSaberToon"
             float4 _EmissionMap_ST;
             half4 _EmissionColor;
             half _EmissionStrength;
+
+            half _AudioLinkEnabled;
+            half _AudioLinkStrength;
+            half _AudioLinkBand;
+            half4 _VrcBsAudioBands;
+            half _VrcBsAudioGlobalIntensity;
 
             half _BloomAlpha;
             half _EmissionBloom;
@@ -189,19 +200,30 @@ Shader "VRCBS/BeatSaberToon"
                 half specPow = lerp(8.0h, 96.0h, _Glossiness);
                 half spec = pow(saturate(dot(N, H)), specPow) * _SpecularIntensity * toonRamp;
 
-                // Branch-skip emission texture lookup on non-emissive materials
+                // Branch-skip emission texture lookup on non-emissive materials (+ zero-pass AudioLink pulse!)
                 half3 emission = 0;
+                half audioEnergy = 0;
                 UNITY_BRANCH
                 if (_EmissionStrength > 0.001h && dot(_EmissionColor.rgb, half3(1, 1, 1)) > 0.001h)
                 {
-                    emission = tex2D(_EmissionMap, i.uvEm).rgb * _EmissionColor.rgb * _EmissionStrength;
+                    half emBoost = 1.0h;
+                    if (_AudioLinkEnabled > 0.5h && _VrcBsAudioGlobalIntensity > 0.001h)
+                    {
+                        half b0 = _VrcBsAudioBands.x;
+                        half b1 = _VrcBsAudioBands.y;
+                        half b2 = _VrcBsAudioBands.z;
+                        half b3 = _VrcBsAudioBands.w;
+                        audioEnergy = (_AudioLinkBand < 0.5h) ? b0 : ((_AudioLinkBand < 1.5h) ? b1 : ((_AudioLinkBand < 2.5h) ? b2 : b3));
+                        emBoost = 0.50h + audioEnergy * _AudioLinkStrength * _VrcBsAudioGlobalIntensity;
+                    }
+                    emission = tex2D(_EmissionMap, i.uvEm).rgb * _EmissionColor.rgb * (_EmissionStrength * emBoost);
                 }
 
                 half3 finalRgb = tex.rgb * litColor * _Brightness + _RimColor.rgb * rim * tex.rgb + effectiveLight * spec + emission;
 
                 // Beat Saber uses framebuffer alpha as bloom mask on opaque objects.
                 half emLuma = saturate(dot(emission, half3(0.299h, 0.587h, 0.114h)));
-                half bloomA = saturate(_BloomAlpha + emLuma * _EmissionBloom);
+                half bloomA = saturate(_BloomAlpha + emLuma * (_EmissionBloom + audioEnergy * 0.35h * _VrcBsAudioGlobalIntensity));
 
                 return fixed4(finalRgb, bloomA);
             }

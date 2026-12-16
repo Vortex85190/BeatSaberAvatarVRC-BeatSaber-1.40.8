@@ -33,6 +33,9 @@ namespace VRC2BeatSaber.UI
         [UIValue("CalibrationModes")]
         public List<object> CalibrationModes { get; } = new List<object> { "Auto", "Manuel" };
 
+        [UIValue("QualityPresets")]
+        public List<object> QualityPresets { get; } = new List<object> { "Basse", "Moyenne", "Haute", "Ultra" };
+
         [UIValue("MicrophoneChoices")]
         public List<object> MicrophoneChoices { get; private set; } = new List<object> { DefaultMicChoice };
 
@@ -152,6 +155,9 @@ namespace VRC2BeatSaber.UI
             NotifyPropertyChanged(nameof(TailWagSpeed));
             NotifyPropertyChanged(nameof(TailWagAmplitude));
             NotifyPropertyChanged(nameof(TailWagVertical));
+            NotifyPropertyChanged(nameof(AvatarQuality));
+            NotifyPropertyChanged(nameof(EnableAudioLink));
+            NotifyPropertyChanged(nameof(AudioLinkIntensity));
             NotifyPropertyChanged(nameof(CalibrationLiveText));
             NotifyPropertyChanged(nameof(CalibrationFeedback));
             NotifyPropertyChanged(nameof(ShowMenuMirrorPreview));
@@ -548,6 +554,37 @@ namespace VRC2BeatSaber.UI
         {
             get => PluginConfig.Instance.TailWagVertical;
             set { PluginConfig.Instance.TailWagVertical = value; PluginConfig.Instance.Changed(); }
+        }
+
+        [UIValue("AvatarQuality")]
+        public string AvatarQuality
+        {
+            get
+            {
+                string q = PluginConfig.Instance.AvatarQuality ?? "Haute";
+                return QualityPresets.Contains(q) ? q : "Haute";
+            }
+            set
+            {
+                PluginConfig.Instance.AvatarQuality = value;
+                PluginConfig.Instance.Changed();
+                _manager?.NotifyQualityConfigChanged();
+                NotifyPropertyChanged(nameof(AvatarQuality));
+            }
+        }
+
+        [UIValue("EnableAudioLink")]
+        public bool EnableAudioLink
+        {
+            get => PluginConfig.Instance.EnableAudioLink;
+            set { PluginConfig.Instance.EnableAudioLink = value; PluginConfig.Instance.Changed(); }
+        }
+
+        [UIValue("AudioLinkIntensity")]
+        public float AudioLinkIntensity
+        {
+            get => PluginConfig.Instance.AudioLinkIntensity;
+            set { PluginConfig.Instance.AudioLinkIntensity = value; PluginConfig.Instance.Changed(); }
         }
 
         [UIValue("VisibleInVR")]

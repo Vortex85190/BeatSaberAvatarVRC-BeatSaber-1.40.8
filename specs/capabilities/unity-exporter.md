@@ -26,6 +26,7 @@
 ### E4. Automatic VRChat Shader Conversion
 - **WHEN** exporting an avatar, **THE SYSTEM SHALL** convert every material (Poiyomi Toon/Pro/TwoPass, lilToon, MToon, UTS2, Dragon Eye, Standard, URP Lit) into `VRCBS/BeatSaberToon` (opaque/cutout) or `VRCBS/BeatSaberToonTransparent` (transparent/glass/fade).
 - **THE SYSTEM SHALL** map `_MainTex`, `_Color`, `_BumpMap`, `_EmissionMap`/`_EmissionColor`/`_EmissionStrength`, `_ShadowColor`, `_RimColor`, `_Cutoff`, and `_Cull`, clamp muddy shadows, disable Poiyomi emission when `_EnableEmission < 0.5`, set Beat Saber bloom alpha (`_BloomAlpha` default `0.0`), evaluate `ShadeSH9` in the vertex shader, branch-skip unused bump/emission texture reads, and set `FallBack Off` so Unity never synthesizes hidden ShadowCaster passes.
+- **THE SYSTEM SHALL** detect Poiyomi / VRChat AudioLink properties (`POI_AUDIOLINK`, `_EmissionAL0Enabled`..`_EmissionAL3Enabled`, `_ALDecal*Emission`, `_EmissionMask`/`_EmissionMap1`) and preserve AudioLink reactivity (`_AudioLinkEnabled = 1`, `_AudioLinkBand`, `_AudioLinkStrength`) in `VRCBS/BeatSaberToon` and `VRCBS/BeatSaberToonTransparent`.
 - **WHEN** `maxTextureSize > 0` and a diffuse/emission texture exceeds it, **THE SYSTEM SHALL** downscale a cloned copy non-destructively for VR VRAM efficiency.
 
 ### E5. Viseme & Blink BlendShape Preservation
@@ -36,5 +37,4 @@
 - **THE SYSTEM SHALL** build an LZ4-compressed (`ChunkBasedCompression`) `StandaloneWindows64` `.vrcbs` AssetBundle containing `AvatarRoot.prefab` and `vrcbs_manifest.json`.
 
 ## Approved Roadmap (Planned Changes)
-- **MatCap & Beat Saber AudioLink Support**: Extend `VRCBS/BeatSaberToon` (keeping single-pass VR performance) with optional MatCap reflections (e.g. chrome/eyes/visor) and AudioLink audio-reactive emission synced to Beat Saber music.
-- **Pending Verification**: Re-export `Skylar Avatar.unity` once to verify all ~45+ Armature PhysBones recover cleanly via `m_LocalIdentfierInFile`.
+- **Optional MatCap Reflections**: Extend `VRCBS/BeatSaberToon` (keeping single-pass VR performance) with optional MatCap reflections (e.g. chrome/eyes/visor).

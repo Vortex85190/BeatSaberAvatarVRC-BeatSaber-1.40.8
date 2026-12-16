@@ -30,6 +30,7 @@ namespace VRC2BeatSaber.Avatar
         public AvatarIKController IKController { get; set; }
         public VrcPhysBoneSimulator PhysBones { get; set; }
         public AvatarLipSyncController LipSync { get; set; }
+        public AvatarAudioLinkController AudioLink { get; set; }
 
         public void Dispose()
         {
@@ -164,12 +165,16 @@ namespace VRC2BeatSaber.Avatar
                     _log.Info($"Fusion vêtements runtime : {reboundClothing} os de vêtements reliés au squelette principal.");
                 }
 
-                // 4. Attach PhysBones simulator, LipSync, & IK controller
+                // 4. Attach PhysBones simulator, LipSync, AudioLink, & IK controller
                 var physBones = instance.AddComponent<VrcPhysBoneSimulator>();
                 physBones.Initialize(manifest);
+                physBones.SetQualityPreset(Configuration.PluginConfig.Instance?.AvatarQuality);
 
                 var lipSync = instance.AddComponent<AvatarLipSyncController>();
                 lipSync.Initialize(manifest);
+
+                var audioLink = instance.AddComponent<AvatarAudioLinkController>();
+                audioLink.Initialize();
 
                 var ik = instance.AddComponent<AvatarIKController>();
                 ik.Initialize(manifest, physBones);
@@ -177,7 +182,7 @@ namespace VRC2BeatSaber.Avatar
                 _log.Info(
                     $"Avatar chargé : {manifest.avatarName} (Digitigrade={manifest.isDigitigrade}, " +
                     $"PhysBones={physBones.ActiveChainCount} chaînes / {physBones.ActiveBoneCount} bones, " +
-                    $"LipSync={(lipSync.HasVisemes ? "Visèmes OK" : "Mâchoire/Fallback")})");
+                    $"LipSync={(lipSync.HasVisemes ? "Visèmes OK" : "Mâchoire/Fallback")}, AudioLink={audioLink.ReactiveMaterialCount} mat.)");
 
                 return new LoadedAvatarInstance
                 {
@@ -187,7 +192,8 @@ namespace VRC2BeatSaber.Avatar
                     RootObject = instance,
                     IKController = ik,
                     PhysBones = physBones,
-                    LipSync = lipSync
+                    LipSync = lipSync,
+                    AudioLink = audioLink
                 };
             }
             catch (Exception ex)

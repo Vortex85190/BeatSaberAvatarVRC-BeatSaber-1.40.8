@@ -96,6 +96,10 @@
         <slider-setting text="Balancement Gauche / Droite (°)" value="TailWagAmplitude" min="0" max="45" increment="1" apply-on-change="true" />
         <slider-setting text="Balancement Haut / Bas (°)" value="TailWagVertical" min="0" max="25" increment="1" apply-on-change="true" />
 
+        <dropdown-list-setting text="Qualité Avatar &amp; Miroir" value="AvatarQuality" choices="QualityPresets" apply-on-change="true" />
+        <toggle-setting text="AudioLink (réactif à la musique des maps)" value="EnableAudioLink" apply-on-change="true" />
+        <slider-setting text="Intensité AudioLink" value="AudioLinkIntensity" min="0" max="2.5" increment="0.1" apply-on-change="true" />
+
         <toggle-setting text="Visible dans le casque VR" value="VisibleInVR" apply-on-change="true" />
         <toggle-setting text="Visible en 1ère personne (corps VR + PC)" value="VisibleInFirstPerson" apply-on-change="true" />
         <toggle-setting text="Masquer tête/museau en 1ère pers. (visible Camera2)" value="HideHeadInFirstPerson" apply-on-change="true" />

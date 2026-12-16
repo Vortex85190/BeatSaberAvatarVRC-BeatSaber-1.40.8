@@ -42,9 +42,9 @@ namespace VRC2BeatSaber.Editor
         private static readonly string[] NormalProps = { "_BumpMap", "_NormalMap", "_DetailNormalMap" };
         private static readonly string[] NormalScaleProps = { "_BumpScale", "_NormalScale" };
         private static readonly string[] ShadowColorProps = { "_ShadowColor", "_1st_ShadeColor", "_ShadowTint", "_ShadeColor" };
-        private static readonly string[] EmissionMapProps = { "_EmissionMap", "_EmissionMask", "_Emissive_Tex", "_EmissionMap0" };
-        private static readonly string[] EmissionColorProps = { "_EmissionColor", "_EmissionColor0", "_EmissiveColor" };
-        private static readonly string[] EmissionStrengthProps = { "_EmissionStrength", "_EmissionStrength0", "_EmissiveStrength" };
+        private static readonly string[] EmissionMapProps = { "_EmissionMap", "_EmissionMask", "_EmissionMap1", "_EmissionMask1", "_Emissive_Tex", "_EmissionMap0" };
+        private static readonly string[] EmissionColorProps = { "_EmissionColor", "_EmissionColor0", "_EmissionColor1", "_EmissiveColor" };
+        private static readonly string[] EmissionStrengthProps = { "_EmissionStrength", "_EmissionStrength0", "_EmissionStrength1", "_EmissiveStrength" };
         private static readonly string[] RimColorProps = { "_RimColor", "_RimLightColor" };
         private static readonly string[] CutoffProps = { "_Cutoff", "_AlphaCutoff", "_Clip" };
         private static readonly string[] CullProps = { "_Cull", "_CullMode" };
@@ -211,6 +211,19 @@ namespace VRC2BeatSaber.Editor
                 dst.SetFloat("_EmissionStrength", 0f);
             }
 
+            // Detect Poiyomi / VRChat AudioLink properties so Beat Saber music pulses neon outfit emissions!
+            bool hasAudioLink = DetectAudioLink(src, out int audioBand);
+            if (hasAudioLink && hasEmission && dst.HasProperty("_AudioLinkEnabled"))
+            {
+                dst.SetFloat("_AudioLinkEnabled", 1f);
+                dst.SetFloat("_AudioLinkBand", audioBand);
+                dst.SetFloat("_AudioLinkStrength", 1.8f);
+            }
+            else if (dst.HasProperty("_AudioLinkEnabled"))
+            {
+                dst.SetFloat("_AudioLinkEnabled", 0f);
+            }
+
             // Cull mode (keep double-sided for fur cards/ears/clothes)
             float cull = FindFloat(src, CullProps, isTransparent ? 0f : 2f);
             dst.SetFloat("_Cull", cull);
@@ -243,6 +256,23 @@ namespace VRC2BeatSaber.Editor
             };
 
             return dst;
+        }
+
+        private static bool DetectAudioLink(Material mat, out int band)
+        {
+            band = 0;
+            if (mat == null) return false;
+
+            bool enabled = mat.IsKeywordEnabled("POI_AUDIOLINK")
+                || mat.IsKeywordEnabled("AUDIOLINK")
+                || FindFloat(mat, new[] { "_EmissionAL0Enabled", "_EmissionAL1Enabled", "_EmissionAL2Enabled", "_EmissionAL3Enabled", "_AudioLinkEnabled", "_EnableAudioLink" }, 0f) > 0.5f
+                || FindFloat(mat, new[] { "_ALDecalLowEmission", "_ALDecalMidEmission", "_ALDecalHighEmission" }, 0f) > 0.1f;
+
+            if (!enabled) return false;
+
+            float b = FindFloat(mat, new[] { "_EmissionAL0MultipliersBand", "_EmissionAL1MultipliersBand", "_EmissionAL2StrengthBand", "_EmissionAL3MultipliersBand", "_AudioLinkBand" }, 0f);
+            band = Mathf.Clamp(Mathf.RoundToInt(b), 0, 3);
+            return true;
         }
 
         private static bool DetectTransparent(Material mat, string shaderName)
