@@ -3,7 +3,7 @@
   "id": "VRC2BeatSaber",
   "name": "VRC2BeatSaber",
   "author": "VRC2BeatSaber",
-  "version": "1.2.1",
+  "version": "1.2.2",
   "description": "Universal VRChat avatar loader (.vrcbs) for Beat Saber 1.40.8: any humanoid, anime, furry, winged (dragon/angel/demon), or cyber avatar with full-body PhysBones, wings & tail controls, 3-point VR IK, AudioLink, LipSync, and Camera2 support.",
   "gameVersion": "1.40.8",
   "dependsOn": {

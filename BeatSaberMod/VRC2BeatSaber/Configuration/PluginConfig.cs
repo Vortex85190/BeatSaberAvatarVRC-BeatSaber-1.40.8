@@ -12,6 +12,9 @@ namespace VRC2BeatSaber.Configuration
         public virtual bool Enabled { get; set; } = true;
         public virtual string Language { get; set; } = "Auto";
         public virtual string SelectedAvatarFile { get; set; } = "";
+        public virtual string FeaturesConfiguredAvatar { get; set; } = "";
+        public virtual bool AvatarHasTail { get; set; } = true;
+        public virtual bool AvatarHasWings { get; set; } = false;
 
         // Mutual exclusion with CustomAvatars mod
         public virtual bool AutoToggleCustomAvatars { get; set; } = true;

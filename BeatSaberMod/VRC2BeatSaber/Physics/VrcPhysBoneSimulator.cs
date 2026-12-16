@@ -609,17 +609,19 @@ namespace VRC2BeatSaber.Physics
             float intensity = cfg != null ? Mathf.Clamp(cfg.PhysBoneIntensity, 0f, 2f) : 1f;
             float gravityScale = cfg != null ? Mathf.Clamp(cfg.PhysBoneGravityScale, 0f, 2.5f) : 1f;
             bool useColliders = cfg == null || cfg.EnableColliders;
-            bool useFloorCollider = cfg == null || cfg.EnableTailFloorCollider;
+            bool tailFeatureEnabled = cfg == null || cfg.AvatarHasTail;
+            bool wingFeatureEnabled = cfg == null || cfg.AvatarHasWings;
+            bool useFloorCollider = tailFeatureEnabled && (cfg == null || cfg.EnableTailFloorCollider);
 
-            bool wagEnabled = cfg != null && cfg.EnableTailWag;
-            float tailPitch = cfg != null ? Mathf.Clamp(cfg.TailPitchOffset, -65f, 65f) : 0f;
-            float tailYaw = cfg != null ? Mathf.Clamp(cfg.TailYawOffset, -65f, 65f) : 0f;
+            bool wagEnabled = tailFeatureEnabled && cfg != null && cfg.EnableTailWag;
+            float tailPitch = tailFeatureEnabled && cfg != null ? Mathf.Clamp(cfg.TailPitchOffset, -65f, 65f) : 0f;
+            float tailYaw = tailFeatureEnabled && cfg != null ? Mathf.Clamp(cfg.TailYawOffset, -65f, 65f) : 0f;
             float wagAmp = cfg != null ? Mathf.Clamp(cfg.TailWagAmplitude, 0f, 45f) : 16f;
             float wagVert = cfg != null ? Mathf.Clamp(cfg.TailWagVertical, 0f, 25f) : 4f;
 
-            bool wingFlapEnabled = cfg == null || cfg.EnableWingFlap;
-            float wingFold = cfg != null ? Mathf.Clamp(cfg.WingFoldOffset, -60f, 60f) : 0f;
-            float wingPitch = cfg != null ? Mathf.Clamp(cfg.WingPitchOffset, -45f, 45f) : 0f;
+            bool wingFlapEnabled = wingFeatureEnabled && (cfg == null || cfg.EnableWingFlap);
+            float wingFold = wingFeatureEnabled && cfg != null ? Mathf.Clamp(cfg.WingFoldOffset, -60f, 60f) : 0f;
+            float wingPitch = wingFeatureEnabled && cfg != null ? Mathf.Clamp(cfg.WingPitchOffset, -45f, 45f) : 0f;
             float wingAmp = cfg != null ? Mathf.Clamp(cfg.WingFlapAmplitude, 0f, 45f) : 14f;
 
             bool runVerlet = physEnabled && intensity > 0.001f;

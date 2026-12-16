@@ -45,6 +45,27 @@ namespace VRC2BeatSaber.IK
         private Quaternion _rightFootRestOffset = Quaternion.identity;
         private Vector3 _headToViewLocal;
 
+        // Segment-scale-compensated arm rigs (axial length stretch with ZERO arm thickening and ZERO elbow/wrist shear!)
+        private struct ArmScaleRig
+        {
+            public bool initialized;
+            public Transform upperArm;
+            public Transform lowerArm;
+            public Transform hand;
+            public Transform lowerPivot;
+            public Transform handPivot;
+            public Vector3 upperRestScale;
+            public Vector3 lowerRestScale;
+            public Vector3 handRestScale;
+            public Vector3 upperAxisLocal;
+            public Vector3 lowerAxisLocal;
+            public Vector3 lowerRestLocalPos;
+            public Vector3 handRestLocalPos;
+        }
+
+        private ArmScaleRig _leftArmRig;
+        private ArmScaleRig _rightArmRig;
+
         // Finger grip curl data (rig-agnostic local curl axes, 0 GC per frame!)
         private struct FingerBoneData
         {
@@ -577,6 +598,72 @@ namespace VRC2BeatSaber.IK
                 _rightFootRestY = Mathf.Max(0.02f, rp.y - _avatarLowestFootY);
                 _rightFootRestOffset = Quaternion.Inverse(transform.rotation) * _rightFoot.rotation;
             }
+
+            // Setup segment-scale-compensated arm pivots AFTER capturing all rest metrics & finger axes
+            _leftArmRig = SetupArmScaleRig(_leftUpperArm, _leftLowerArm, _leftHand, "L");
+            _rightArmRig = SetupArmScaleRig(_rightUpperArm, _rightLowerArm, _rightHand, "R");
+        }
+
+        private ArmScaleRig SetupArmScaleRig(Transform upper, Transform lower, Transform hand, string sideLabel)
+        {
+            var rig = new ArmScaleRig();
+            if (upper == null || lower == null || hand == null || upper.parent == null)
+                return rig;
+
+            Vector3 upperRestScale = upper.localScale;
+            Vector3 lowerRestScale = lower.localScale;
+            Vector3 handRestScale = hand.localScale;
+
+            Vector3 lowerRestLocalPos = upper.InverseTransformPoint(lower.position);
+            Vector3 handRestLocalPos = lower.InverseTransformPoint(hand.position);
+            if (lowerRestLocalPos.sqrMagnitude < 0.000001f || handRestLocalPos.sqrMagnitude < 0.000001f)
+                return rig;
+
+            Quaternion lowerRestRelToUpper = Quaternion.Inverse(upper.rotation) * lower.rotation;
+            Quaternion handRestRelToLower = Quaternion.Inverse(lower.rotation) * hand.rotation;
+
+            Transform sharedParent = upper.parent;
+
+            var lowerPivotGo = new GameObject($"[VRC2BS_ArmPivot_{sideLabel}_Lower]");
+            Transform lowerPivot = lowerPivotGo.transform;
+            lowerPivot.SetParent(sharedParent, false);
+            lowerPivot.position = lower.position;
+            lowerPivot.rotation = upper.rotation;
+            lowerPivot.localScale = upperRestScale;
+
+            lower.SetParent(lowerPivot, false);
+            lower.localPosition = Vector3.zero;
+            lower.localRotation = lowerRestRelToUpper;
+            lower.localScale = lowerRestScale;
+            _restLocalRots[lower] = lowerRestRelToUpper;
+
+            var handPivotGo = new GameObject($"[VRC2BS_ArmPivot_{sideLabel}_Hand]");
+            Transform handPivot = handPivotGo.transform;
+            handPivot.SetParent(sharedParent, false);
+            handPivot.position = hand.position;
+            handPivot.rotation = lower.rotation;
+            handPivot.localScale = Vector3.Scale(upperRestScale, lowerRestScale);
+
+            hand.SetParent(handPivot, false);
+            hand.localPosition = Vector3.zero;
+            hand.localRotation = handRestRelToLower;
+            hand.localScale = handRestScale;
+            _restLocalRots[hand] = handRestRelToLower;
+
+            rig.initialized = true;
+            rig.upperArm = upper;
+            rig.lowerArm = lower;
+            rig.hand = hand;
+            rig.lowerPivot = lowerPivot;
+            rig.handPivot = handPivot;
+            rig.upperRestScale = upperRestScale;
+            rig.lowerRestScale = lowerRestScale;
+            rig.handRestScale = handRestScale;
+            rig.upperAxisLocal = lowerRestLocalPos.normalized;
+            rig.lowerAxisLocal = handRestLocalPos.normalized;
+            rig.lowerRestLocalPos = lowerRestLocalPos;
+            rig.handRestLocalPos = handRestLocalPos;
+            return rig;
         }
 
         private void SetupFirstPersonTargets(VrcBsAvatarManifest manifest)
@@ -970,10 +1057,15 @@ namespace VRC2BeatSaber.IK
             }
 
             float armScale = cfg != null ? Mathf.Clamp(cfg.ArmScaleMultiplier, 0.7f, 1.4f) : 1.0f;
-            if (_leftUpperArm != null) _leftUpperArm.localScale = Vector3.one * armScale;
-            if (_rightUpperArm != null) _rightUpperArm.localScale = Vector3.one * armScale;
-            if (_leftHand != null) _leftHand.localScale = Vector3.one;
-            if (_rightHand != null) _rightHand.localScale = Vector3.one;
+            if (_leftArmRig.initialized)
+                ApplyArmLengthScale(_leftArmRig, armScale);
+            else if (_leftUpperArm != null)
+                _leftUpperArm.localScale = Vector3.one * armScale;
+
+            if (_rightArmRig.initialized)
+                ApplyArmLengthScale(_rightArmRig, armScale);
+            else if (_rightUpperArm != null)
+                _rightUpperArm.localScale = Vector3.one * armScale;
 
             Vector3 extraHandL = new Vector3(
                 cfg != null ? -cfg.HandSideOffset : 0f,
@@ -1001,29 +1093,33 @@ namespace VRC2BeatSaber.IK
             Vector3 leftHandleCenter = leftPos + leftRot * (_manifest.leftHandOffset.ToVector3() + extraHandL + (alignPalm ? new Vector3(0f, 0f, -0.068f) : Vector3.zero));
             Vector3 rightHandleCenter = rightPos + rightRot * (_manifest.rightHandOffset.ToVector3() + extraHandR + (alignPalm ? new Vector3(0f, 0f, -0.068f) : Vector3.zero));
 
+            // With segment-scale-compensated arm rigs, hands always retain true avatar body scale (never inflated by armScale/stretch!)
+            float leftPalmScale = _leftArmRig.initialized ? scale : (scale * armScale);
+            float rightPalmScale = _rightArmRig.initialized ? scale : (scale * armScale);
+
             Vector3 leftTargetPos = alignPalm
-                ? leftHandleCenter - desiredLeftHandRot * (_leftPalmCenterLocal * (scale * armScale))
+                ? leftHandleCenter - desiredLeftHandRot * (_leftPalmCenterLocal * leftPalmScale)
                 : leftHandleCenter;
             Vector3 rightTargetPos = alignPalm
-                ? rightHandleCenter - desiredRightHandRot * (_rightPalmCenterLocal * (scale * armScale))
+                ? rightHandleCenter - desiredRightHandRot * (_rightPalmCenterLocal * rightPalmScale)
                 : rightHandleCenter;
 
-            // Live dynamic arm reach adaptation: subtle shoulder protraction + smooth arm length extension
-            // (with inverse hand scale so hands keep normal proportions and NEVER detach from the sabers!)
+            // Live dynamic arm reach adaptation: subtle shoulder protraction + axial-only arm length extension
+            // (keeps arm diameter constant / never thickens arms, and keeps hands unstretched with 0 shear!)
             if (dynamicStretch)
             {
-                ApplyDynamicArmReach(_leftShoulder, _leftUpperArm, _leftLowerArm, _leftHand, leftTargetPos, armScale);
-                ApplyDynamicArmReach(_rightShoulder, _rightUpperArm, _rightLowerArm, _rightHand, rightTargetPos, armScale);
+                ApplyDynamicArmReach(_leftShoulder, _leftUpperArm, _leftLowerArm, _leftHand, leftTargetPos, armScale, in _leftArmRig);
+                ApplyDynamicArmReach(_rightShoulder, _rightUpperArm, _rightLowerArm, _rightHand, rightTargetPos, armScale, in _rightArmRig);
             }
 
             Vector3 leftElbowPole = rootPos + bodyYawRot * new Vector3(-0.65f * scale, 0.85f * scale, -0.55f * scale);
             Vector3 rightElbowPole = rootPos + bodyYawRot * new Vector3(0.65f * scale, 0.85f * scale, -0.55f * scale);
 
-            SolveTwoBoneIK(_leftUpperArm, _leftLowerArm, _leftHand, leftTargetPos, leftElbowPole);
+            SolveTwoBoneIK(_leftUpperArm, _leftLowerArm, _leftHand, leftTargetPos, leftElbowPole, in _leftArmRig);
             if (_leftHand != null)
                 _leftHand.rotation = desiredLeftHandRot;
 
-            SolveTwoBoneIK(_rightUpperArm, _rightLowerArm, _rightHand, rightTargetPos, rightElbowPole);
+            SolveTwoBoneIK(_rightUpperArm, _rightLowerArm, _rightHand, rightTargetPos, rightElbowPole, in _rightArmRig);
             if (_rightHand != null)
                 _rightHand.rotation = desiredRightHandRot;
 
@@ -1427,9 +1523,57 @@ namespace VRC2BeatSaber.IK
         }
 
         /// <summary>
-        /// Dynamically adapts shoulder protraction and arm reach length in real time so hands NEVER
-        /// detach from the Beat Saber sabers when stretching straight forward or wide out, while
-        /// inversely scaling the hand bone so paw/glove proportions stay natural.
+        /// Computes a non-uniform bone localScale that stretches along the bone's length axis
+        /// (boneAxisLocal) by lengthScale while NEVER thickening the arm diameter (radial <= 1.0).
+        /// When shortening below 1.0, diameter scales gently proportionally (35%) so short arms stay natural.
+        /// </summary>
+        public static Vector3 ComputeAxialBoneScale(Vector3 restScale, Vector3 boneAxisLocal, float lengthScale)
+        {
+            float len = Mathf.Clamp(lengthScale, 0.5f, 1.8f);
+            float radial = len < 1.0f ? Mathf.Lerp(1.0f, len, 0.35f) : 1.0f;
+
+            Vector3 axis = boneAxisLocal.sqrMagnitude > 0.0001f ? boneAxisLocal.normalized : Vector3.up;
+            float wx = axis.x * axis.x;
+            float wy = axis.y * axis.y;
+            float wz = axis.z * axis.z;
+
+            return new Vector3(
+                restScale.x * Mathf.Lerp(radial, len, wx),
+                restScale.y * Mathf.Lerp(radial, len, wy),
+                restScale.z * Mathf.Lerp(radial, len, wz));
+        }
+
+        private static void SyncArmScaleRig(in ArmScaleRig rig)
+        {
+            if (!rig.initialized) return;
+            if (rig.lowerPivot != null && rig.upperArm != null)
+            {
+                rig.lowerPivot.position = rig.upperArm.TransformPoint(rig.lowerRestLocalPos);
+                rig.lowerPivot.rotation = rig.upperArm.rotation;
+            }
+            if (rig.handPivot != null && rig.lowerArm != null)
+            {
+                rig.handPivot.position = rig.lowerArm.TransformPoint(rig.handRestLocalPos);
+                rig.handPivot.rotation = rig.lowerArm.rotation;
+            }
+        }
+
+        private static void ApplyArmLengthScale(in ArmScaleRig rig, float lengthScale)
+        {
+            if (!rig.initialized) return;
+            if (rig.upperArm != null)
+                rig.upperArm.localScale = ComputeAxialBoneScale(rig.upperRestScale, rig.upperAxisLocal, lengthScale);
+            if (rig.lowerArm != null)
+                rig.lowerArm.localScale = ComputeAxialBoneScale(rig.lowerRestScale, rig.lowerAxisLocal, lengthScale);
+            if (rig.hand != null)
+                rig.hand.localScale = rig.handRestScale;
+            SyncArmScaleRig(in rig);
+        }
+
+        /// <summary>
+        /// Dynamically adapts shoulder protraction and axial arm reach length in real time so hands NEVER
+        /// detach from the Beat Saber sabers when stretching straight forward or wide out, while keeping
+        /// arm diameter strictly unchanged (never thickening) and hands unstretched with zero shear.
         /// </summary>
         private static void ApplyDynamicArmReach(
             Transform shoulder,
@@ -1437,7 +1581,8 @@ namespace VRC2BeatSaber.IK
             Transform lowerArm,
             Transform hand,
             Vector3 targetPos,
-            float baseArmScale)
+            float baseArmScale,
+            in ArmScaleRig armRig)
         {
             if (upperArm == null || lowerArm == null || hand == null) return;
 
@@ -1459,19 +1604,26 @@ namespace VRC2BeatSaber.IK
                         float pullRatio = Mathf.Clamp01((distBefore - armLen * 0.88f) / (armLen * 0.35f));
                         Quaternion fullDelta = Quaternion.FromToRotation(curShDir.normalized, toTarget.normalized);
                         shoulder.rotation = Quaternion.RotateTowards(Quaternion.identity, fullDelta, pullRatio * 14f) * shoulder.rotation;
+                        if (armRig.initialized) SyncArmScaleRig(in armRig);
                     }
                 }
             }
 
-            // 2. Smoothly stretch arm length if the saber target still exceeds 98.5% of arm reach
+            // 2. Smoothly stretch arm LENGTH ONLY (never diameter!) if the saber target still exceeds 98.5% of arm reach
             float neededDist = Vector3.Distance(upperArm.position, targetPos);
             float maxNaturalReach = armLen * 0.985f;
             if (neededDist > maxNaturalReach)
             {
                 float stretch = Mathf.Clamp(neededDist / maxNaturalReach, 1.0f, 1.45f);
-                upperArm.localScale = Vector3.one * (baseArmScale * stretch);
-                // Keep hand size natural (prevent giant gloves when arm stretches!)
-                hand.localScale = Vector3.one / stretch;
+                if (armRig.initialized)
+                {
+                    ApplyArmLengthScale(in armRig, baseArmScale * stretch);
+                }
+                else
+                {
+                    upperArm.localScale = Vector3.one * (baseArmScale * stretch);
+                    hand.localScale = Vector3.one / stretch;
+                }
             }
         }
 
@@ -1481,6 +1633,18 @@ namespace VRC2BeatSaber.IK
             Transform end,
             Vector3 targetPos,
             Vector3 polePos)
+        {
+            ArmScaleRig empty = default;
+            SolveTwoBoneIK(upper, lower, end, targetPos, polePos, in empty);
+        }
+
+        private static void SolveTwoBoneIK(
+            Transform upper,
+            Transform lower,
+            Transform end,
+            Vector3 targetPos,
+            Vector3 polePos,
+            in ArmScaleRig armRig)
         {
             if (upper == null || lower == null || end == null) return;
 
@@ -1521,6 +1685,7 @@ namespace VRC2BeatSaber.IK
             if (curUpperDir.sqrMagnitude > 0.0001f && newUpperDir.sqrMagnitude > 0.0001f)
             {
                 upper.rotation = Quaternion.FromToRotation(curUpperDir, newUpperDir) * upper.rotation;
+                if (armRig.initialized) SyncArmScaleRig(in armRig);
             }
 
             Vector3 newB = lower.position;
@@ -1530,6 +1695,11 @@ namespace VRC2BeatSaber.IK
             if (curLowerDir.sqrMagnitude > 0.0001f && newLowerDir.sqrMagnitude > 0.0001f)
             {
                 lower.rotation = Quaternion.FromToRotation(curLowerDir, newLowerDir) * lower.rotation;
+                if (armRig.initialized && armRig.handPivot != null)
+                {
+                    armRig.handPivot.position = armRig.lowerArm.TransformPoint(armRig.handRestLocalPos);
+                    armRig.handPivot.rotation = armRig.lowerArm.rotation;
+                }
             }
         }
 

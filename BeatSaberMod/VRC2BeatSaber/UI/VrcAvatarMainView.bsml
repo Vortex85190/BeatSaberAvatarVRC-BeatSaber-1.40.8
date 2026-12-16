@@ -16,6 +16,8 @@
         <toggle-setting text="Auto-désactiver CustomAvatars" value="AutoToggleCustomAvatars" apply-on-change="true" />
 
         <dropdown-list-setting id="avatar-dropdown" text="Avatar (.vrcbs)" value="SelectedAvatar" choices="AvatarChoices" apply-on-change="true" />
+        <toggle-setting text="Avatar avec Queue" value="AvatarHasTail" apply-on-change="true" />
+        <toggle-setting text="Avatar avec Ailes" value="AvatarHasWings" apply-on-change="true" />
 
         <horizontal spacing="3" pad-top="2" pad-bottom="2" pref-height="11" min-height="11">
           <button text="Recharger la liste" on-click="ReloadAvatars" pref-width="40" pref-height="9" />
@@ -89,30 +91,30 @@
         <slider-setting text="Intensité PhysBones" value="PhysBoneIntensity" min="0" max="2" increment="0.1" apply-on-change="true" />
         <slider-setting text="Gravité PhysBones" value="PhysBoneGravityScale" min="0" max="2" increment="0.1" apply-on-change="true" />
         <toggle-setting text="Colliders PhysBones" value="EnableColliders" apply-on-change="true" />
-        <toggle-setting text="Collision sol de la queue" value="EnableTailFloorCollider" apply-on-change="true" />
+        <toggle-setting id="tail-floor-row" text="Collision sol de la queue" value="EnableTailFloorCollider" apply-on-change="true" />
 
-        <horizontal bg="round-rect-panel" pad="2" spacing="2" pref-height="10" min-height="10">
+        <horizontal id="tail-header-row" bg="round-rect-panel" pad="2" spacing="2" pref-height="10" min-height="10">
           <text text="Queue : Position &amp; Ondulation" font-size="3.2" align="MidlineLeft" color="#93C5FD" word-wrapping="false" overflow-mode="Ellipsis" />
           <button text="Reset Queue" on-click="ResetTail" pref-width="26" pref-height="7.5" />
         </horizontal>
 
-        <slider-setting text="Hauteur Queue (- Bas / + Haut °)" value="TailPitchOffset" min="-60" max="60" increment="2" apply-on-change="true" />
-        <slider-setting text="Direction Queue (- G / + D °)" value="TailYawOffset" min="-60" max="60" increment="2" apply-on-change="true" />
-        <toggle-setting text="Ondulation auto de la queue" value="EnableTailWag" apply-on-change="true" />
-        <slider-setting text="Vitesse ondulation (cycles/s)" value="TailWagSpeed" min="0.2" max="4.0" increment="0.1" apply-on-change="true" />
-        <slider-setting text="Balancement G / D (°)" value="TailWagAmplitude" min="0" max="45" increment="1" apply-on-change="true" />
-        <slider-setting text="Balancement Haut / Bas (°)" value="TailWagVertical" min="0" max="25" increment="1" apply-on-change="true" />
+        <slider-setting id="tail-pitch-row" text="Hauteur Queue (- Bas / + Haut °)" value="TailPitchOffset" min="-60" max="60" increment="2" apply-on-change="true" />
+        <slider-setting id="tail-yaw-row" text="Direction Queue (- G / + D °)" value="TailYawOffset" min="-60" max="60" increment="2" apply-on-change="true" />
+        <toggle-setting id="tail-wag-row" text="Ondulation auto de la queue" value="EnableTailWag" apply-on-change="true" />
+        <slider-setting id="tail-wagspeed-row" text="Vitesse ondulation (cycles/s)" value="TailWagSpeed" min="0.2" max="4.0" increment="0.1" apply-on-change="true" />
+        <slider-setting id="tail-wagamp-row" text="Balancement G / D (°)" value="TailWagAmplitude" min="0" max="45" increment="1" apply-on-change="true" />
+        <slider-setting id="tail-wagvert-row" text="Balancement Haut / Bas (°)" value="TailWagVertical" min="0" max="25" increment="1" apply-on-change="true" />
 
-        <horizontal bg="round-rect-panel" pad="2" spacing="2" pref-height="10" min-height="10">
+        <horizontal id="wing-header-row" bg="round-rect-panel" pad="2" spacing="2" pref-height="10" min-height="10">
           <text text="Ailes : Position &amp; Battement" font-size="3.2" align="MidlineLeft" color="#93C5FD" word-wrapping="false" overflow-mode="Ellipsis" />
           <button text="Reset Ailes" on-click="ResetWings" pref-width="26" pref-height="7.5" />
         </horizontal>
 
-        <slider-setting text="Ouverture Ailes (- Pli / + Ouv °)" value="WingFoldOffset" min="-60" max="60" increment="2" apply-on-change="true" />
-        <slider-setting text="Hauteur Ailes (- Bas / + Haut °)" value="WingPitchOffset" min="-45" max="45" increment="2" apply-on-change="true" />
-        <toggle-setting text="Battement auto des ailes" value="EnableWingFlap" apply-on-change="true" />
-        <slider-setting text="Vitesse battement (cycles/s)" value="WingFlapSpeed" min="0.1" max="3.0" increment="0.05" apply-on-change="true" />
-        <slider-setting text="Amplitude battement (°)" value="WingFlapAmplitude" min="0" max="45" increment="1" apply-on-change="true" />
+        <slider-setting id="wing-fold-row" text="Ouverture Ailes (- Pli / + Ouv °)" value="WingFoldOffset" min="-60" max="60" increment="2" apply-on-change="true" />
+        <slider-setting id="wing-pitch-row" text="Hauteur Ailes (- Bas / + Haut °)" value="WingPitchOffset" min="-45" max="45" increment="2" apply-on-change="true" />
+        <toggle-setting id="wing-flap-row" text="Battement auto des ailes" value="EnableWingFlap" apply-on-change="true" />
+        <slider-setting id="wing-flapspeed-row" text="Vitesse battement (cycles/s)" value="WingFlapSpeed" min="0.1" max="3.0" increment="0.05" apply-on-change="true" />
+        <slider-setting id="wing-flapamp-row" text="Amplitude battement (°)" value="WingFlapAmplitude" min="0" max="45" increment="1" apply-on-change="true" />
 
         <dropdown-list-setting text="Qualité Avatar &amp; Miroir" value="AvatarQuality" choices="QualityPresets" apply-on-change="true" />
         <toggle-setting text="AudioLink (musique des maps)" value="EnableAudioLink" apply-on-change="true" />

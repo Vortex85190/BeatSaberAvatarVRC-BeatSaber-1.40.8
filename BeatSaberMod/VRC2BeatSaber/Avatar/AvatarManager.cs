@@ -148,8 +148,16 @@ namespace VRC2BeatSaber.Avatar
             {
                 if (PluginConfig.Instance != null)
                 {
-                    PluginConfig.Instance.SelectedAvatarFile = entry.FileName;
-                    PluginConfig.Instance.Changed();
+                    var cfg = PluginConfig.Instance;
+                    bool avatarChanged = !entry.FileName.Equals(cfg.FeaturesConfiguredAvatar ?? "", StringComparison.OrdinalIgnoreCase);
+                    cfg.SelectedAvatarFile = entry.FileName;
+                    if (avatarChanged)
+                    {
+                        cfg.AvatarHasTail = CurrentAvatar.PhysBones != null && CurrentAvatar.PhysBones.HasTailChain;
+                        cfg.AvatarHasWings = CurrentAvatar.PhysBones != null && CurrentAvatar.PhysBones.HasWingChains;
+                        cfg.FeaturesConfiguredAvatar = entry.FileName;
+                    }
+                    cfg.Changed();
                 }
                 ApplyActiveBinding();
                 _customAvatarsBridge?.OnVrcAvatarStateChanged(PluginConfig.Instance == null || PluginConfig.Instance.Enabled);

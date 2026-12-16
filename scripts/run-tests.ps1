@@ -187,6 +187,33 @@ try {
     Assert-Near "EvaluateStepArc(1.0, 0.10) == 0.0" ([float]$evalStep.Invoke($null, @([float]1.0, [float]0.10))) 0.0 0.0001
 
     # ------------------------------------------------------------------
+    # Test 5c2: AvatarIKController.ComputeAxialBoneScale (axial-only arm stretch, zero thickening!)
+    # ------------------------------------------------------------------
+    $axialScale = $ikType.GetMethod("ComputeAxialBoneScale", [System.Reflection.BindingFlags]"Public,Static")
+    Assert-True "AvatarIKController.ComputeAxialBoneScale method found" ($null -ne $axialScale)
+    $restOne = [UnityEngine.Vector3]::new(1, 1, 1)
+    $axisY = [UnityEngine.Vector3]::new(0, 1, 0)
+    $axisX = [UnityEngine.Vector3]::new(1, 0, 0)
+    $stretchedY = $axialScale.Invoke($null, @($restOne, $axisY, [float]1.40))
+    Assert-True "ComputeAxialBoneScale(Y, 1.40) stretches length to 1.40 without thickening X/Z (1.00)" (
+        [Math]::Abs($stretchedY.y - 1.40) -lt 0.001 -and
+        [Math]::Abs($stretchedY.x - 1.00) -lt 0.001 -and
+        [Math]::Abs($stretchedY.z - 1.00) -lt 0.001
+    ) "got=($($stretchedY.x), $($stretchedY.y), $($stretchedY.z))"
+    $stretchedX = $axialScale.Invoke($null, @($restOne, $axisX, [float]1.35))
+    Assert-True "ComputeAxialBoneScale(X, 1.35) works on X-axis rigs without thickening Y/Z" (
+        [Math]::Abs($stretchedX.x - 1.35) -lt 0.001 -and
+        [Math]::Abs($stretchedX.y - 1.00) -lt 0.001 -and
+        [Math]::Abs($stretchedX.z - 1.00) -lt 0.001
+    ) "got=($($stretchedX.x), $($stretchedX.y), $($stretchedX.z))"
+    $shortY = $axialScale.Invoke($null, @($restOne, $axisY, [float]0.80))
+    Assert-True "ComputeAxialBoneScale(Y, 0.80) shortens length and keeps radial gently proportional (<= 1.0)" (
+        [Math]::Abs($shortY.y - 0.80) -lt 0.001 -and
+        $shortY.x -gt 0.85 -and $shortY.x -lt 0.99 -and
+        [Math]::Abs($shortY.x - $shortY.z) -lt 0.001
+    ) "got=($($shortY.x), $($shortY.y), $($shortY.z))"
+
+    # ------------------------------------------------------------------
     # Test 5d: AvatarAudioLinkController.EvaluateFourBands (4-band FFT split)
     # ------------------------------------------------------------------
     $alType = $bsAsm.GetType("VRC2BeatSaber.Audio.AvatarAudioLinkController")

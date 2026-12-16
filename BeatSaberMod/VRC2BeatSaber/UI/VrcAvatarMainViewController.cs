@@ -5,6 +5,7 @@ using BeatSaberMarkupLanguage.Attributes;
 using BeatSaberMarkupLanguage.Components.Settings;
 using BeatSaberMarkupLanguage.ViewControllers;
 using UnityEngine;
+using UnityEngine.UI;
 using VRC2BeatSaber.Avatar;
 using VRC2BeatSaber.Configuration;
 using VRC2BeatSaber.Localization;
@@ -27,6 +28,23 @@ namespace VRC2BeatSaber.UI
 
         [UIComponent("mic-dropdown")]
         private DropDownListSetting _micDropdown;
+
+        // Direct row GameObjects in Tab 4 for Tail & Wings (auto-hidden when disabled / absent on avatar!)
+        [UIObject("tail-floor-row")] private GameObject _tailFloorRow = null;
+        [UIObject("tail-header-row")] private GameObject _tailHeaderRow = null;
+        [UIObject("tail-pitch-row")] private GameObject _tailPitchRow = null;
+        [UIObject("tail-yaw-row")] private GameObject _tailYawRow = null;
+        [UIObject("tail-wag-row")] private GameObject _tailWagRow = null;
+        [UIObject("tail-wagspeed-row")] private GameObject _tailWagSpeedRow = null;
+        [UIObject("tail-wagamp-row")] private GameObject _tailWagAmpRow = null;
+        [UIObject("tail-wagvert-row")] private GameObject _tailWagVertRow = null;
+
+        [UIObject("wing-header-row")] private GameObject _wingHeaderRow = null;
+        [UIObject("wing-fold-row")] private GameObject _wingFoldRow = null;
+        [UIObject("wing-pitch-row")] private GameObject _wingPitchRow = null;
+        [UIObject("wing-flap-row")] private GameObject _wingFlapRow = null;
+        [UIObject("wing-flapspeed-row")] private GameObject _wingFlapSpeedRow = null;
+        [UIObject("wing-flapamp-row")] private GameObject _wingFlapAmpRow = null;
 
         [UIValue("AvatarChoices")]
         public List<object> AvatarChoices { get; private set; } = new List<object> { NoneChoice };
@@ -73,6 +91,14 @@ namespace VRC2BeatSaber.UI
             RebuildMicrophones();
             ModLocalization.LocalizeHierarchy(transform);
             RefreshAllBindings();
+            UpdateTailAndWingSectionVisibility();
+        }
+
+        [UIAction("#post-parse")]
+        private void OnPostParse()
+        {
+            ModLocalization.LocalizeHierarchy(transform);
+            UpdateTailAndWingSectionVisibility();
         }
 
         protected override void DidDeactivate(bool removedFromHierarchy, bool screenSystemDisabling)
@@ -102,6 +128,54 @@ namespace VRC2BeatSaber.UI
         {
             RebuildAvatarChoices();
             RefreshAllBindings();
+            UpdateTailAndWingSectionVisibility();
+        }
+
+        private void UpdateTailAndWingSectionVisibility()
+        {
+            var cfg = PluginConfig.Instance;
+            bool showTail = cfg == null || cfg.AvatarHasTail;
+            bool showWings = cfg != null && cfg.AvatarHasWings;
+
+            Transform scrollContent = _wingHeaderRow != null
+                ? _wingHeaderRow.transform.parent
+                : (_tailHeaderRow != null ? _tailHeaderRow.transform.parent : null);
+
+            SetSettingRowActive(_tailFloorRow, scrollContent, showTail);
+            SetSettingRowActive(_tailHeaderRow, scrollContent, showTail);
+            SetSettingRowActive(_tailPitchRow, scrollContent, showTail);
+            SetSettingRowActive(_tailYawRow, scrollContent, showTail);
+            SetSettingRowActive(_tailWagRow, scrollContent, showTail);
+            SetSettingRowActive(_tailWagSpeedRow, scrollContent, showTail);
+            SetSettingRowActive(_tailWagAmpRow, scrollContent, showTail);
+            SetSettingRowActive(_tailWagVertRow, scrollContent, showTail);
+
+            SetSettingRowActive(_wingHeaderRow, scrollContent, showWings);
+            SetSettingRowActive(_wingFoldRow, scrollContent, showWings);
+            SetSettingRowActive(_wingPitchRow, scrollContent, showWings);
+            SetSettingRowActive(_wingFlapRow, scrollContent, showWings);
+            SetSettingRowActive(_wingFlapSpeedRow, scrollContent, showWings);
+            SetSettingRowActive(_wingFlapAmpRow, scrollContent, showWings);
+
+            if (scrollContent is RectTransform rt)
+            {
+                LayoutRebuilder.ForceRebuildLayoutImmediate(rt);
+            }
+        }
+
+        private static void SetSettingRowActive(GameObject rowObj, Transform scrollContent, bool active)
+        {
+            if (rowObj == null) return;
+            Transform tr = rowObj.transform;
+            if (scrollContent != null)
+            {
+                while (tr.parent != null && tr.parent != scrollContent)
+                {
+                    tr = tr.parent;
+                }
+            }
+            if (tr.gameObject.activeSelf != active)
+                tr.gameObject.SetActive(active);
         }
 
         private void RebuildAvatarChoices()
@@ -150,6 +224,8 @@ namespace VRC2BeatSaber.UI
             NotifyPropertyChanged(nameof(Enabled));
             NotifyPropertyChanged(nameof(VisibleInVR));
             NotifyPropertyChanged(nameof(SelectedAvatar));
+            NotifyPropertyChanged(nameof(AvatarHasTail));
+            NotifyPropertyChanged(nameof(AvatarHasWings));
             NotifyPropertyChanged(nameof(HeaderStatus));
             NotifyPropertyChanged(nameof(AvatarDetailsLine1));
             NotifyPropertyChanged(nameof(AvatarDetailsLine2));
@@ -411,6 +487,36 @@ namespace VRC2BeatSaber.UI
                 var match = _manager.AvailableAvatars.FirstOrDefault(
                     a => a.DisplayName.Equals(value, StringComparison.OrdinalIgnoreCase));
                 _manager.SelectAvatar(match);
+            }
+        }
+
+        [UIValue("AvatarHasTail")]
+        public bool AvatarHasTail
+        {
+            get => PluginConfig.Instance.AvatarHasTail;
+            set
+            {
+                PluginConfig.Instance.AvatarHasTail = value;
+                if (_manager?.CurrentAvatar?.Entry != null)
+                    PluginConfig.Instance.FeaturesConfiguredAvatar = _manager.CurrentAvatar.Entry.FileName;
+                PluginConfig.Instance.Changed();
+                NotifyPropertyChanged(nameof(AvatarHasTail));
+                UpdateTailAndWingSectionVisibility();
+            }
+        }
+
+        [UIValue("AvatarHasWings")]
+        public bool AvatarHasWings
+        {
+            get => PluginConfig.Instance.AvatarHasWings;
+            set
+            {
+                PluginConfig.Instance.AvatarHasWings = value;
+                if (_manager?.CurrentAvatar?.Entry != null)
+                    PluginConfig.Instance.FeaturesConfiguredAvatar = _manager.CurrentAvatar.Entry.FileName;
+                PluginConfig.Instance.Changed();
+                NotifyPropertyChanged(nameof(AvatarHasWings));
+                UpdateTailAndWingSectionVisibility();
             }
         }
 

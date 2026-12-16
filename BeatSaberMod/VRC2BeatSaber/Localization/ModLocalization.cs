@@ -214,6 +214,8 @@ namespace VRC2BeatSaber.Localization
             ["Visible dans le casque VR"] = new Entry("Visible in VR Headset", "Visible dans le casque VR", "VRヘッドセットで表示", "Im VR-Headset sichtbar", "Visible en visor VR", "VR 헤드셋에서 표시"),
             ["Auto-désactiver CustomAvatars"] = new Entry("Auto-disable CustomAvatars", "Auto-désactiver CustomAvatars", "CustomAvatars 自動無効化", "CustomAvatars auto-aus", "Auto-apagar CustomAvatars", "CustomAvatars 자동 끄기"),
             ["Avatar (.vrcbs)"] = new Entry("Avatar (.vrcbs)", "Avatar (.vrcbs)", "アバター (.vrcbs)", "Avatar (.vrcbs)", "Avatar (.vrcbs)", "아바타 (.vrcbs)"),
+            ["Avatar avec Queue"] = new Entry("Avatar Has Tail", "Avatar avec Queue", "尻尾ありアバター", "Avatar mit Schweif", "Avatar con Cola", "꼬리 있는 아바타"),
+            ["Avatar avec Ailes"] = new Entry("Avatar Has Wings", "Avatar avec Ailes", "翼ありアバター", "Avatar mit Flügeln", "Avatar con Alas", "날개 있는 아바타"),
             ["Recharger la liste"] = new Entry("Reload List", "Recharger la liste", "リスト更新", "Liste neu laden", "Recargar lista", "목록 새로고침"),
             ["Miroir 3D (Menu)"] = new Entry("3D Mirror (Menu)", "Miroir 3D (Menu)", "3Dミラー (メニュー)", "3D-Spiegel (Menü)", "Espejo 3D (Menú)", "3D 거울 (메뉴)"),
 
