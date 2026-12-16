@@ -237,26 +237,30 @@ namespace VRC2BeatSaber.IK
             for (int i = 0; i < 8; i++)
             {
                 if (TryGetTrackingPose(out Vector3 hPos, out Quaternion hRot,
-                                       out Vector3 lPos, out _, out Vector3 rPos, out _, out bool tracked))
+                                       out Vector3 lPos, out Quaternion lRot, out Vector3 rPos, out Quaternion rRot, out bool tracked))
                 {
                     sumHeight += hPos.y;
                     samples++;
 
                     if (tracked)
                     {
-                        float directSpan = Vector3.Distance(lPos, rPos);
+                        // Measure between true saber HANDLE CENTERS (not the emitters, which overshoot +6.8cm
+                        // on each side when both sabers point 180° opposite in T-Pose!)
+                        Vector3 lHandle = lPos + lRot * new Vector3(0f, 0f, -0.068f);
+                        Vector3 rHandle = rPos + rRot * new Vector3(0f, 0f, -0.068f);
+                        float directSpan = Vector3.Distance(lHandle, rHandle);
                         if (directSpan >= 0.55f && directSpan <= 2.5f)
                         {
                             // Measure arm span centered around the head (left-to-head + head-to-right horizontal)
-                            Vector3 midArms = (lPos + rPos) * 0.5f;
+                            Vector3 midArms = (lHandle + rHandle) * 0.5f;
                             Vector3 headFwd = hRot * Vector3.forward;
                             headFwd.y = 0f;
                             headFwd = headFwd.sqrMagnitude > 0.001f ? headFwd.normalized : Vector3.forward;
 
                             // Project hands onto the left-right line passing through the head
                             Vector3 headRight = Vector3.Cross(Vector3.up, headFwd).normalized;
-                            float leftReach = Mathf.Abs(Vector3.Dot(lPos - hPos, headRight));
-                            float rightReach = Mathf.Abs(Vector3.Dot(rPos - hPos, headRight));
+                            float leftReach = Mathf.Abs(Vector3.Dot(lHandle - hPos, headRight));
+                            float rightReach = Mathf.Abs(Vector3.Dot(rHandle - hPos, headRight));
                             float centeredSpan = Mathf.Max(directSpan, leftReach + rightReach);
 
                             sumSpan += centeredSpan;
