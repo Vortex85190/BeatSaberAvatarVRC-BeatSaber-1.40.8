@@ -5,11 +5,13 @@ using VRC2BeatSaber.Configuration;
 namespace VRC2BeatSaber.Audio
 {
     /// <summary>
-    /// Zero-GC, zero-hard-dependency AudioLink engine for Beat Saber 1.40.8!
-    /// Reads live map & menu music via AudioListener + active AudioSource FFT fallback,
-    /// supports an instant 128 BPM Menu Demo Test mode so you can verify AudioLink right
-    /// in the 3D Mirror, publishes global shader uniforms (_VrcBsAudioBands, _VrcBsAudioGlobalIntensity),
-    /// and vividly pulses outfit neon emission + bloom + rim on both new and older .vrcbs bundles.
+    /// Zero-GC, zero-hard-dependency VRChat-style AudioLink light engine for Beat Saber 1.40.8!
+    /// Reads live map & menu music via AudioListener + active AudioSource FFT fallback with rolling
+    /// beat-floor transient detection (so loud EDM/rock maps flash sharply on every kick & drop),
+    /// supports an instant 128 BPM Menu Demo Test mode, publishes global shader uniforms
+    /// (_VrcBsAudioBands, _VrcBsAudioGlobalIntensity), and drives genuine VRChat neon light contrast
+    /// (dark at silence -> blinding white-hot HDR neon + Beat Saber Bloom halo + colored neon rim light)
+    /// on both newly exported and legacy .vrcbs bundles.
     /// </summary>
     public class AvatarAudioLinkController : MonoBehaviour
     {
@@ -19,21 +21,36 @@ namespace VRC2BeatSaber.Audio
 
         private static readonly int GlobalBandsId = Shader.PropertyToID("_VrcBsAudioBands");
         private static readonly int GlobalIntensityId = Shader.PropertyToID("_VrcBsAudioGlobalIntensity");
+        private static readonly int EmissionMapId = Shader.PropertyToID("_EmissionMap");
         private static readonly int EmissionStrengthId = Shader.PropertyToID("_EmissionStrength");
         private static readonly int EmissionColorId = Shader.PropertyToID("_EmissionColor");
         private static readonly int EmissionBloomId = Shader.PropertyToID("_EmissionBloom");
+        private static readonly int RimColorId = Shader.PropertyToID("_RimColor");
         private static readonly int RimIntensityId = Shader.PropertyToID("_RimIntensity");
         private static readonly int AudioLinkEnabledId = Shader.PropertyToID("_AudioLinkEnabled");
+
+        // Vibrant VRChat AudioLink theme palette (Bass=Magenta, LowMid=Cyan, HighMid=Lime, Treble=Electric Violet)
+        private static readonly Color[] BandNeonColors =
+        {
+            new Color(1.00f, 0.06f, 0.92f, 1f), // 0: Bass    (Hot Magenta)
+            new Color(0.04f, 0.92f, 1.00f, 1f), // 1: LowMid  (Neon Cyan)
+            new Color(0.45f, 1.00f, 0.10f, 1f), // 2: HighMid (Acid Lime)
+            new Color(0.70f, 0.35f, 1.00f, 1f)  // 3: Treble  (Electric Violet)
+        };
 
         private struct EmissiveTarget
         {
             public Material material;
             public float baseStrength;
             public Color baseColor;
+            public Color neonHue;
             public float baseBloom;
-            public float baseRim;
+            public Color baseRimColor;
+            public float baseRimIntensity;
             public bool hasEmissionColor;
-            public bool hasRim;
+            public bool hasRimColor;
+            public bool hasRimIntensity;
+            public bool isEmissiveLight;
             public int bandIndex; // 0=Bass, 1=LowMid, 2=HighMid, 3=Treble
         }
 
@@ -44,6 +61,7 @@ namespace VRC2BeatSaber.Audio
         private float _sourceScanTimer;
 
         private float _bass, _lowMid, _highMid, _treble;
+        private float _bassFloor, _lowMidFloor, _highMidFloor, _trebleFloor;
         private float _peakEnvelope = 0.002f;
         private float _sampleTimer;
         private float _demoPhase;
@@ -71,16 +89,14 @@ namespace VRC2BeatSaber.Audio
                 {
                     if (mat == null || !seen.Add(mat)) continue;
 
-                    // New shader natively reads _VrcBsAudioBands on GPU
+                    // New VRCBS/BeatSaberToon shader natively evaluates VRChat AudioLink waves & HDR glow on GPU
                     if (mat.HasProperty(AudioLinkEnabledId) && mat.GetFloat(AudioLinkEnabledId) > 0.5f)
                     {
                         ReactiveMaterialCount++;
                         continue;
                     }
 
-                    // Backwards-compatible live AudioLink pulse for older .vrcbs bundles:
-                    // filter strictly to materials with REAL non-black emission color (neon strips, visor, belt, screens)
-                    // OR outfit materials (Ultra_*) so AudioLink is unmistakably visible!
+                    // Backwards-compatible VRChat-style neon light pulse for existing .vrcbs bundles!
                     bool hasEmStr = mat.HasProperty(EmissionStrengthId);
                     bool hasEmCol = mat.HasProperty(EmissionColorId);
                     Color baseCol = hasEmCol ? mat.GetColor(EmissionColorId) : Color.black;
@@ -88,35 +104,62 @@ namespace VRC2BeatSaber.Audio
                     bool isRealEmissive = hasEmStr && baseStr > 0.01f && baseCol.maxColorComponent > 0.02f;
 
                     string lower = (mat.name ?? "").ToLowerInvariant();
+                    bool isScreen = lower.Contains("midscreen") || lower.Contains("screen");
                     bool isOutfitMaterial = lower.Contains("ultra") || lower.Contains("belt")
                                             || lower.Contains("glass") || lower.Contains("visor")
-                                            || lower.Contains("screen") || lower.Contains("jacket");
+                                            || isScreen || lower.Contains("jacket");
 
-                    if (isRealEmissive || (isOutfitMaterial && mat.HasProperty(RimIntensityId)))
+                    // Enable glowing equalizer emission on chest screen (e.g. Ultra_MidScreen) even in older bundles
+                    if (!isRealEmissive && isScreen && hasEmStr && hasEmCol)
                     {
-                        float baseBloom = mat.HasProperty(EmissionBloomId) ? mat.GetFloat(EmissionBloomId) : 0.25f;
-                        bool hasRim = mat.HasProperty(RimIntensityId);
-                        float baseRim = hasRim ? mat.GetFloat(RimIntensityId) : 0.22f;
+                        if (mat.HasProperty(EmissionMapId) && mat.GetTexture(EmissionMapId) == null)
+                            mat.SetTexture(EmissionMapId, Texture2D.whiteTexture);
+                        baseCol = BandNeonColors[1];
+                        baseStr = 1.0f;
+                        isRealEmissive = true;
+                    }
 
+                    bool hasRimCol = mat.HasProperty(RimColorId);
+                    bool hasRimInt = mat.HasProperty(RimIntensityId);
+
+                    if (isRealEmissive || (isOutfitMaterial && hasRimInt))
+                    {
                         int band = 0;
-                        if (lower.Contains("glass") || lower.Contains("visor") || lower.Contains("screen"))
-                            band = 2; // HighMid / Vocals
+                        if (lower.Contains("glass") || lower.Contains("visor") || lower.Contains("transparent"))
+                            band = 2; // HighMid / Vocals (Lime)
                         else if (lower.Contains("belt") || lower.Contains("lower") || lower.Contains("shoe"))
-                            band = 0; // Bass / Kicks
-                        else if (lower.Contains("upper") || lower.Contains("jacket"))
-                            band = 1; // LowMid / Synth
+                            band = 0; // Bass / Kicks (Magenta)
+                        else if (lower.Contains("upper") || lower.Contains("jacket") || isScreen)
+                            band = 1; // LowMid / Synth (Cyan)
                         else
                             band = (bandCycle++) & 3;
+
+                        // Normalize HDR emission color to its pure neon hue so silence can truly dim to OFF (0.03)
+                        // instead of staying clamped at 1.0!
+                        Color neonHue = BandNeonColors[band];
+                        if (isRealEmissive && baseCol.maxColorComponent > 0.02f)
+                        {
+                            float invMax = 1f / baseCol.maxColorComponent;
+                            neonHue = new Color(
+                                Mathf.Clamp01(baseCol.r * invMax),
+                                Mathf.Clamp01(baseCol.g * invMax),
+                                Mathf.Clamp01(baseCol.b * invMax),
+                                1f);
+                        }
 
                         _legacyEmissiveTargets.Add(new EmissiveTarget
                         {
                             material = mat,
                             baseStrength = isRealEmissive ? baseStr : 0f,
                             baseColor = baseCol,
-                            baseBloom = baseBloom,
-                            baseRim = baseRim,
+                            neonHue = neonHue,
+                            baseBloom = mat.HasProperty(EmissionBloomId) ? mat.GetFloat(EmissionBloomId) : 0.25f,
+                            baseRimColor = hasRimCol ? mat.GetColor(RimColorId) : Color.white,
+                            baseRimIntensity = hasRimInt ? mat.GetFloat(RimIntensityId) : 0.22f,
                             hasEmissionColor = isRealEmissive && hasEmCol,
-                            hasRim = hasRim,
+                            hasRimColor = hasRimCol,
+                            hasRimIntensity = hasRimInt,
+                            isEmissiveLight = isRealEmissive,
                             bandIndex = band
                         });
                         ReactiveMaterialCount++;
@@ -140,7 +183,7 @@ namespace VRC2BeatSaber.Audio
             var cfg = PluginConfig.Instance;
             bool enabled = DemoTestActive || cfg == null || cfg.EnableAudioLink;
             float intensity = cfg != null ? Mathf.Clamp(cfg.AudioLinkIntensity, 0f, 2.5f) : 1.0f;
-            if (DemoTestActive && intensity < 0.8f) intensity = 1.2f;
+            if (DemoTestActive && intensity < 1.0f) intensity = 1.4f;
 
             if (!enabled || intensity <= 0.001f)
             {
@@ -157,7 +200,7 @@ namespace VRC2BeatSaber.Audio
 
             if (DemoTestActive)
             {
-                // 128 BPM synthetic 4-band beat demo so user can test AudioLink live in the 3D Mirror!
+                // 128 BPM synthetic 4-band beat demo so user can verify AudioLink lighting live in the 3D Mirror!
                 UpdateDemoBeat(dt);
             }
             else
@@ -174,7 +217,7 @@ namespace VRC2BeatSaber.Audio
             Shader.SetGlobalVector(GlobalBandsId, new Vector4(_bass, _lowMid, _highMid, _treble));
             Shader.SetGlobalFloat(GlobalIntensityId, intensity);
 
-            // Vividly modulate outfit emissions + bloom + rim for backwards compatibility on all .vrcbs bundles
+            // Drive VRChat-style dark-to-blinding-neon light contrast + Beat Saber bloom halo + neon rim light
             int legacyCount = _legacyEmissiveTargets.Count;
             for (int i = 0; i < legacyCount; i++)
             {
@@ -186,31 +229,50 @@ namespace VRC2BeatSaber.Audio
                               : target.bandIndex == 2 ? _highMid
                               : _treble;
 
-                if (target.baseStrength > 0.01f)
+                // Sharp light punch curve: near-dark at rest -> blinding HDR neon flash on beat!
+                float shaped = Mathf.Pow(Mathf.Clamp01(bandVal), 1.35f);
+                float punch = shaped * intensity;
+                Color themeColor = BandNeonColors[target.bandIndex];
+
+                if (target.isEmissiveLight)
                 {
-                    float pulse = Mathf.Clamp(0.25f + bandVal * 2.65f * intensity, 0.2f, 4.0f);
-                    target.material.SetFloat(EmissionStrengthId, target.baseStrength * pulse);
+                    // True VRChat Poiyomi contrast: dim to ~0.03 at silence, surge to blinding HDR + white-hot core on beat!
+                    float emStr = Mathf.Clamp(0.03f + punch * 3.85f, 0.02f, 4.0f);
+                    target.material.SetFloat(EmissionStrengthId, emStr);
+
                     if (target.hasEmissionColor)
                     {
-                        float hdrBoost = Mathf.Clamp(0.45f + bandVal * 1.45f * intensity, 0.35f, 2.8f);
-                        target.material.SetColor(EmissionColorId, target.baseColor * hdrBoost);
+                        // White-hot neon core at peak beats makes the light flash unmistakably visible even in SDR / Mirror!
+                        float coreHeat = Mathf.Clamp01((punch - 0.35f) * 0.75f);
+                        Color flashHue = Color.Lerp(target.neonHue, Color.white, coreHeat * 0.55f);
+                        float hdrMult = Mathf.Clamp(0.06f + punch * 3.4f, 0.04f, 5.5f);
+                        target.material.SetColor(EmissionColorId, flashHue * hdrMult);
                     }
+
                     if (target.material.HasProperty(EmissionBloomId))
                     {
-                        target.material.SetFloat(EmissionBloomId, Mathf.Clamp01(target.baseBloom + bandVal * 0.55f * intensity));
+                        // Real Beat Saber Bloom Halo: 0.0 at rest -> 1.0 glowing neon aura on beats!
+                        target.material.SetFloat(EmissionBloomId, Mathf.Clamp01(punch * 1.15f));
                     }
                 }
 
-                if (target.hasRim)
+                // Colored VRChat club-light Fresnel rim reflection bouncing across outfit edges!
+                if (target.hasRimIntensity)
                 {
-                    target.material.SetFloat(RimIntensityId, Mathf.Clamp(target.baseRim + bandVal * 0.75f * intensity, 0f, 1.4f));
+                    float rimVal = Mathf.Clamp(target.baseRimIntensity * 0.45f + punch * 1.45f, 0.08f, 2.2f);
+                    target.material.SetFloat(RimIntensityId, rimVal);
+                }
+                if (target.hasRimColor)
+                {
+                    Color rimNeon = Color.Lerp(target.baseRimColor, target.isEmissiveLight ? target.neonHue : themeColor, Mathf.Clamp01(punch * 1.15f));
+                    target.material.SetColor(RimColorId, rimNeon * (1f + Mathf.Clamp(punch * 0.85f, 0f, 1.5f)));
                 }
             }
         }
 
         private void UpdateDemoBeat(float dt)
         {
-            // 128 BPM = 2.1333 beats/sec
+            // 128 BPM = 2.1333 beats/sec with crisp dark-to-bright strobe separation
             _demoPhase += dt * (128f / 60f);
             if (_demoPhase > 1000f) _demoPhase -= 1000f;
 
@@ -218,10 +280,10 @@ namespace VRC2BeatSaber.Audio
             float halfBeatFrac = (_demoPhase * 2f) - Mathf.Floor(_demoPhase * 2f);
             float offBeatFrac = (_demoPhase + 0.5f) - Mathf.Floor(_demoPhase + 0.5f);
 
-            _bass = Mathf.Pow(1f - beatFrac, 2.8f);                                       // Strong kick on every beat
-            _lowMid = Mathf.Pow(1f - offBeatFrac, 2.2f) * 0.90f;                          // Snare/clap on off-beats
-            _highMid = 0.25f + 0.75f * (0.5f + 0.5f * Mathf.Sin(_demoPhase * Mathf.PI));  // Melodic wave
-            _treble = Mathf.Pow(1f - halfBeatFrac, 3.2f) * 0.85f;                         // Crisp hi-hats
+            _bass = Mathf.Pow(1f - beatFrac, 3.4f);                                       // Punchy kick flash on every beat
+            _lowMid = Mathf.Pow(1f - offBeatFrac, 2.8f) * 0.95f;                          // Snare/clap flash on off-beats
+            _highMid = Mathf.Pow(0.5f + 0.5f * Mathf.Sin(_demoPhase * Mathf.PI), 2.2f);   // Smooth pulsing neon wave
+            _treble = Mathf.Pow(1f - halfBeatFrac, 3.8f) * 0.90f;                         // Crisp hi-hat sparkle
         }
 
         private void SampleAudioBands(float dt)
@@ -232,7 +294,6 @@ namespace VRC2BeatSaber.Audio
             float frameMax = Mathf.Max(Mathf.Max(rawBass, rawLowMid), Mathf.Max(rawHighMid, rawTreble));
 
             // 2. Fallback: if AudioListener returned silence, sample the active playing AudioSource directly
-            //    (handles Beat Saber menu SongPreviewPlayer & AudioTimeSyncController routing!)
             if (frameMax < 0.00008f)
             {
                 _sourceScanTimer += dt;
@@ -253,24 +314,44 @@ namespace VRC2BeatSaber.Audio
                 }
             }
 
-            // Sensitive auto-gain floor (0.0012 instead of 0.025!) + sqrt perceptual compression
-            // so both quiet menu previews and loud Beat Saber maps pulse cleanly across [0..1]!
-            float envSpeed = frameMax > _peakEnvelope ? 8.0f : 0.8f;
+            // Sensitive auto-gain floor (0.0012) + rolling per-band ambient floor subtraction
+            // so even loud continuous Beat Saber EDM/rock maps pulse dramatically on every kick & snare!
+            float envSpeed = frameMax > _peakEnvelope ? 9.0f : 0.85f;
             _peakEnvelope = Mathf.Lerp(_peakEnvelope, Mathf.Max(0.0012f, frameMax), 1f - Mathf.Exp(-envSpeed * dt));
             float invPeak = 1f / Mathf.Max(0.0012f, _peakEnvelope);
 
-            float targetBass = frameMax > 0.00005f ? Mathf.Sqrt(Mathf.Clamp01(rawBass * invPeak)) : 0f;
-            float targetLowMid = frameMax > 0.00005f ? Mathf.Sqrt(Mathf.Clamp01(rawLowMid * invPeak)) : 0f;
-            float targetHighMid = frameMax > 0.00005f ? Mathf.Sqrt(Mathf.Clamp01(rawHighMid * invPeak)) : 0f;
-            float targetTreble = frameMax > 0.00005f ? Mathf.Sqrt(Mathf.Clamp01(rawTreble * invPeak)) : 0f;
+            float normBass = frameMax > 0.00005f ? Mathf.Clamp01(rawBass * invPeak) : 0f;
+            float normLow = frameMax > 0.00005f ? Mathf.Clamp01(rawLowMid * invPeak) : 0f;
+            float normHigh = frameMax > 0.00005f ? Mathf.Clamp01(rawHighMid * invPeak) : 0f;
+            float normTreble = frameMax > 0.00005f ? Mathf.Clamp01(rawTreble * invPeak) : 0f;
 
-            float attack = 1f - Mathf.Exp(-30f * dt);
-            float release = 1f - Mathf.Exp(-11f * dt);
+            float floorLerp = 1f - Mathf.Exp(-2.0f * dt);
+            _bassFloor = Mathf.Lerp(_bassFloor, normBass, floorLerp);
+            _lowMidFloor = Mathf.Lerp(_lowMidFloor, normLow, floorLerp);
+            _highMidFloor = Mathf.Lerp(_highMidFloor, normHigh, floorLerp);
+            _trebleFloor = Mathf.Lerp(_trebleFloor, normTreble, floorLerp);
+
+            // Blend 65% beat-transient contrast + 35% raw energy for crisp VRChat AudioLink light flashes!
+            float targetBass = ComputeBeatPulse(normBass, _bassFloor);
+            float targetLowMid = ComputeBeatPulse(normLow, _lowMidFloor);
+            float targetHighMid = ComputeBeatPulse(normHigh, _highMidFloor);
+            float targetTreble = ComputeBeatPulse(normTreble, _trebleFloor);
+
+            float attack = 1f - Mathf.Exp(-36f * dt);
+            float release = 1f - Mathf.Exp(-14f * dt);
 
             _bass = Mathf.Lerp(_bass, targetBass, targetBass > _bass ? attack : release);
             _lowMid = Mathf.Lerp(_lowMid, targetLowMid, targetLowMid > _lowMid ? attack : release);
             _highMid = Mathf.Lerp(_highMid, targetHighMid, targetHighMid > _highMid ? attack : release);
             _treble = Mathf.Lerp(_treble, targetTreble, targetTreble > _treble ? attack : release);
+        }
+
+        private static float ComputeBeatPulse(float norm, float floor)
+        {
+            if (norm <= 0.001f) return 0f;
+            float transient = Mathf.Clamp01((norm - floor * 0.72f) * 2.4f);
+            float energy = Mathf.Sqrt(norm);
+            return Mathf.Clamp01(transient * 0.65f + energy * 0.35f);
         }
 
         private static AudioSource FindBestPlayingMusicSource()
@@ -283,7 +364,6 @@ namespace VRC2BeatSaber.Audio
                 var src = sources[i];
                 if (src == null || !src.isPlaying || src.clip == null || src.mute || src.volume <= 0.01f)
                     continue;
-                // Prefer longer music clips (maps & menu song previews) over short UI click SFX!
                 float score = src.clip.length * src.volume;
                 if (score > bestScore)
                 {
@@ -332,6 +412,7 @@ namespace VRC2BeatSaber.Audio
         private void RestoreDefaults()
         {
             _bass = _lowMid = _highMid = _treble = 0f;
+            _bassFloor = _lowMidFloor = _highMidFloor = _trebleFloor = 0f;
             Shader.SetGlobalVector(GlobalBandsId, Vector4.zero);
             Shader.SetGlobalFloat(GlobalIntensityId, 0f);
 
@@ -339,7 +420,7 @@ namespace VRC2BeatSaber.Audio
             {
                 var target = _legacyEmissiveTargets[i];
                 if (target.material == null) continue;
-                if (target.baseStrength > 0.01f)
+                if (target.isEmissiveLight)
                 {
                     target.material.SetFloat(EmissionStrengthId, target.baseStrength);
                     if (target.hasEmissionColor)
@@ -347,8 +428,10 @@ namespace VRC2BeatSaber.Audio
                     if (target.material.HasProperty(EmissionBloomId))
                         target.material.SetFloat(EmissionBloomId, target.baseBloom);
                 }
-                if (target.hasRim)
-                    target.material.SetFloat(RimIntensityId, target.baseRim);
+                if (target.hasRimIntensity)
+                    target.material.SetFloat(RimIntensityId, target.baseRimIntensity);
+                if (target.hasRimColor)
+                    target.material.SetColor(RimColorId, target.baseRimColor);
             }
         }
     }

@@ -211,13 +211,31 @@ namespace VRC2BeatSaber.Editor
                 dst.SetFloat("_EmissionStrength", 0f);
             }
 
-            // Detect Poiyomi / VRChat AudioLink properties so Beat Saber music pulses neon outfit emissions!
+            // Detect Poiyomi / VRChat AudioLink properties (including POI_AL_DECAL screens!) so Beat Saber music blasts neon light!
             bool hasAudioLink = DetectAudioLink(src, out int audioBand);
+            if (hasAudioLink && !hasEmission)
+            {
+                // Poiyomi AudioLink Decal / Screen (e.g., Ultra_MidScreen) with black base _EmissionColor -> enable neon equalizer glow!
+                Color decalCol = FindColor(src, new[] { "_ALDecalVolumeColorMid", "_ALDecalVolumeColorLow", "_ALDecalVolumeColorHigh" }, new Color(0.05f, 0.92f, 1.0f, 1f));
+                Texture decalMask = FindTexture(src, new[] { "_ALDecalColorMask", "_EmissionMask", "_EmissionMask1" }, out Vector2 dScale, out Vector2 dOffset);
+                dst.SetTexture("_EmissionMap", decalMask != null ? MaybeResizeTexture(decalMask, options.maxTextureSize, false, tempAssetFolder, resizedTexCache) : Texture2D.whiteTexture);
+                if (decalMask != null)
+                {
+                    dst.SetTextureScale("_EmissionMap", dScale);
+                    dst.SetTextureOffset("_EmissionMap", dOffset);
+                }
+                dst.SetColor("_EmissionColor", decalCol.maxColorComponent > 0.02f ? decalCol : new Color(0.05f, 0.92f, 1.0f, 1f));
+                dst.SetFloat("_EmissionStrength", 1.5f);
+                hasEmission = true;
+            }
+
             if (hasAudioLink && hasEmission && dst.HasProperty("_AudioLinkEnabled"))
             {
                 dst.SetFloat("_AudioLinkEnabled", 1f);
                 dst.SetFloat("_AudioLinkBand", audioBand);
-                dst.SetFloat("_AudioLinkStrength", 1.8f);
+                dst.SetFloat("_AudioLinkStrength", 3.2f);
+                if (dst.HasProperty("_EmissionBloom"))
+                    dst.SetFloat("_EmissionBloom", 0.90f);
             }
             else if (dst.HasProperty("_AudioLinkEnabled"))
             {
@@ -238,7 +256,7 @@ namespace VRC2BeatSaber.Editor
                     dst.renderQueue = 2450; // AlphaTest
                 }
                 dst.SetFloat("_BloomAlpha", options.defaultBloomAlpha);
-                dst.SetFloat("_EmissionBloom", options.defaultEmissionBloom);
+                dst.SetFloat("_EmissionBloom", hasAudioLink ? 0.90f : options.defaultEmissionBloom);
             }
 
             // Persist material as temporary asset so AssetBundle packs it cleanly

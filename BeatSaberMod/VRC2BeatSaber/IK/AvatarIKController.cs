@@ -1335,8 +1335,7 @@ namespace VRC2BeatSaber.IK
             thumbSideUp = thumbSideUp.sqrMagnitude > 0.0001f ? thumbSideUp.normalized : transform.forward;
 
             // 3. Rig-agnostic sword / Beat Saber grip basis (Media 2 & Media 3 grip!):
-            //    Includes exact +90° (Left) / -90° (Right) wrist roll around saber +Z so the back of the glove
-            //    faces outward-left/right and curled fingers wrap cleanly around the saber handle!
+            //    blade exits out the thumb/index side, pinky toward pommel, 4 fingers wrap around the handle!
             const float gripRad = 78f * Mathf.Deg2Rad;
             float cosG = Mathf.Cos(gripRad);
             float sinG = Mathf.Sin(gripRad);
@@ -1344,8 +1343,7 @@ namespace VRC2BeatSaber.IK
             Vector3 saberUpOnHand = (-fingerDir * sinG + thumbSideUp * cosG).normalized;
 
             Quaternion tposeSaberRot = Quaternion.LookRotation(saberBladeOnHand, saberUpOnHand);
-            Quaternion wristRollAlign = Quaternion.Euler(0f, 0f, isLeft ? 90f : -90f);
-            handRestOffset = wristRollAlign * Quaternion.Inverse(tposeSaberRot) * hand.rotation;
+            handRestOffset = Quaternion.Inverse(tposeSaberRot) * hand.rotation;
 
             // 4. Measure exact wrist-to-palm-hollow vector in hand-local space so the closed fist
             //    locks dead-center onto the Beat Saber handle cylinder at any rotation & scale!

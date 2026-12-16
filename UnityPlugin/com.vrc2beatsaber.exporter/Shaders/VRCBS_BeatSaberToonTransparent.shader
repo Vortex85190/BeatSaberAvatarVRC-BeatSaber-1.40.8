@@ -119,7 +119,7 @@ Shader "VRCBS/BeatSaberToonTransparent"
                 return o;
             }
 
-            fixed4 frag(v2f i, fixed facing : VFACE) : SV_Target
+            half4 frag(v2f i, fixed facing : VFACE) : SV_Target
             {
                 UNITY_SETUP_INSTANCE_ID(i);
                 UNITY_SETUP_STEREO_EYE_INDEX_POST_VERTEX(i);
@@ -145,7 +145,7 @@ Shader "VRCBS/BeatSaberToonTransparent"
                 UNITY_BRANCH
                 if (_EmissionStrength > 0.001h && dot(_EmissionColor.rgb, half3(1, 1, 1)) > 0.001h)
                 {
-                    half emBoost = 1.0h;
+                    half3 emSample = tex2D(_EmissionMap, i.uvEm).rgb;
                     if (_AudioLinkEnabled > 0.5h && _VrcBsAudioGlobalIntensity > 0.001h)
                     {
                         half b0 = _VrcBsAudioBands.x;
@@ -153,13 +153,22 @@ Shader "VRCBS/BeatSaberToonTransparent"
                         half b2 = _VrcBsAudioBands.z;
                         half b3 = _VrcBsAudioBands.w;
                         half audioEnergy = (_AudioLinkBand < 0.5h) ? b0 : ((_AudioLinkBand < 1.5h) ? b1 : ((_AudioLinkBand < 2.5h) ? b2 : b3));
-                        emBoost = 0.50h + audioEnergy * _AudioLinkStrength * _VrcBsAudioGlobalIntensity;
+                        half wave = pow(0.5h + 0.5h * sin(i.worldPos.y * 8.5h - _Time.y * 7.0h + _AudioLinkBand * 1.4h), 2.5h);
+                        half punch = pow(saturate(audioEnergy), 1.3h) * _AudioLinkStrength * _VrcBsAudioGlobalIntensity;
+                        half emBoost = 0.05h + punch * (0.75h + 0.55h * wave);
+                        half3 emNorm = _EmissionColor.rgb / max(0.001h, max(_EmissionColor.r, max(_EmissionColor.g, _EmissionColor.b)));
+                        half coreHeat = saturate((punch - 0.5h) * 0.5h);
+                        half3 flashCol = lerp(emNorm, half3(1, 1, 1), coreHeat * 0.55h);
+                        emission = emSample * flashCol * (_EmissionStrength * emBoost);
                     }
-                    emission = tex2D(_EmissionMap, i.uvEm).rgb * _EmissionColor.rgb * (_EmissionStrength * emBoost);
+                    else
+                    {
+                        emission = emSample * _EmissionColor.rgb * _EmissionStrength;
+                    }
                 }
 
                 half3 finalRgb = tex.rgb * litColor * _Brightness + _RimColor.rgb * rim + emission;
-                return fixed4(finalRgb, tex.a);
+                return half4(finalRgb, tex.a);
             }
             ENDCG
         }

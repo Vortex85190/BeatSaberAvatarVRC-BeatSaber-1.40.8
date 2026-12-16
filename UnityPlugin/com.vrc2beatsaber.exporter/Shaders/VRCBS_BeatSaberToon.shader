@@ -151,7 +151,7 @@ Shader "VRCBS/BeatSaberToon"
                 return o;
             }
 
-            fixed4 frag(v2f i, fixed facing : VFACE) : SV_Target
+            half4 frag(v2f i, fixed facing : VFACE) : SV_Target
             {
                 UNITY_SETUP_INSTANCE_ID(i);
                 UNITY_SETUP_STEREO_EYE_INDEX_POST_VERTEX(i);
@@ -200,13 +200,14 @@ Shader "VRCBS/BeatSaberToon"
                 half specPow = lerp(8.0h, 96.0h, _Glossiness);
                 half spec = pow(saturate(dot(N, H)), specPow) * _SpecularIntensity * toonRamp;
 
-                // Branch-skip emission texture lookup on non-emissive materials (+ zero-pass AudioLink pulse!)
+                // Branch-skip emission texture lookup on non-emissive materials (+ VRChat-style AudioLink neon light wave!)
                 half3 emission = 0;
                 half audioEnergy = 0;
+                half3 audioRimBoost = 0;
                 UNITY_BRANCH
                 if (_EmissionStrength > 0.001h && dot(_EmissionColor.rgb, half3(1, 1, 1)) > 0.001h)
                 {
-                    half emBoost = 1.0h;
+                    half3 emSample = tex2D(_EmissionMap, i.uvEm).rgb;
                     if (_AudioLinkEnabled > 0.5h && _VrcBsAudioGlobalIntensity > 0.001h)
                     {
                         half b0 = _VrcBsAudioBands.x;
@@ -214,18 +215,34 @@ Shader "VRCBS/BeatSaberToon"
                         half b2 = _VrcBsAudioBands.z;
                         half b3 = _VrcBsAudioBands.w;
                         audioEnergy = (_AudioLinkBand < 0.5h) ? b0 : ((_AudioLinkBand < 1.5h) ? b1 : ((_AudioLinkBand < 2.5h) ? b2 : b3));
-                        emBoost = 0.50h + audioEnergy * _AudioLinkStrength * _VrcBsAudioGlobalIntensity;
+
+                        // True VRChat dark-to-blinding-neon contrast + traveling light wave along avatar body!
+                        half wave = pow(0.5h + 0.5h * sin(i.worldPos.y * 8.5h - _Time.y * 7.0h + _AudioLinkBand * 1.4h), 2.5h);
+                        half punch = pow(saturate(audioEnergy), 1.3h) * _AudioLinkStrength * _VrcBsAudioGlobalIntensity;
+                        half emBoost = 0.04h + punch * (0.75h + 0.55h * wave);
+                        half3 emNorm = _EmissionColor.rgb / max(0.001h, max(_EmissionColor.r, max(_EmissionColor.g, _EmissionColor.b)));
+                        half coreHeat = saturate((punch - 0.5h) * 0.5h);
+                        half3 flashCol = lerp(emNorm, half3(1, 1, 1), coreHeat * 0.55h);
+                        emission = emSample * flashCol * (_EmissionStrength * emBoost);
+                        // Colored neon light spill on Fresnel rim edges!
+                        audioRimBoost = emNorm * pow(1.0h - ndotv, max(1.5h, _RimPower * 0.8h)) * saturate(punch * 0.85h);
                     }
-                    emission = tex2D(_EmissionMap, i.uvEm).rgb * _EmissionColor.rgb * (_EmissionStrength * emBoost);
+                    else
+                    {
+                        emission = emSample * _EmissionColor.rgb * _EmissionStrength;
+                    }
                 }
 
-                half3 finalRgb = tex.rgb * litColor * _Brightness + _RimColor.rgb * rim * tex.rgb + effectiveLight * spec + emission;
+                half3 finalRgb = tex.rgb * litColor * _Brightness + _RimColor.rgb * rim * tex.rgb + audioRimBoost + effectiveLight * spec + emission;
 
-                // Beat Saber uses framebuffer alpha as bloom mask on opaque objects.
+                // Beat Saber uses framebuffer alpha as bloom mask on opaque objects (HDR half4 preserves full neon glow!).
                 half emLuma = saturate(dot(emission, half3(0.299h, 0.587h, 0.114h)));
-                half bloomA = saturate(_BloomAlpha + emLuma * (_EmissionBloom + audioEnergy * 0.35h * _VrcBsAudioGlobalIntensity));
+                half bloomMask = (_AudioLinkEnabled > 0.5h && _VrcBsAudioGlobalIntensity > 0.001h)
+                    ? saturate(audioEnergy * 1.15h * _VrcBsAudioGlobalIntensity)
+                    : _EmissionBloom;
+                half bloomA = saturate(_BloomAlpha + emLuma * bloomMask);
 
-                return fixed4(finalRgb, bloomA);
+                return half4(finalRgb, bloomA);
             }
             ENDCG
         }
