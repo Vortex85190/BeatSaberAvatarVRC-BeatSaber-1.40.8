@@ -72,8 +72,8 @@
       <scrollable-settings-container anchor-min-x="0" anchor-max-x="1" anchor-min-y="0" anchor-max-y="1">
         <toggle-setting text="Bouche micro (LipSync)" value="EnableLipSync" apply-on-change="true" />
         <dropdown-list-setting id="mic-dropdown" text="Microphone" value="SelectedMicrophone" choices="MicrophoneChoices" apply-on-change="true" />
-        <slider-setting text="Sensibilité micro" value="LipSyncSensitivity" min="0.5" max="6.0" increment="0.1" apply-on-change="true" />
-        <slider-setting text="Seuil anti-bruit" value="LipSyncThreshold" min="0.002" max="0.08" increment="0.002" apply-on-change="true" />
+        <slider-setting text="Sensibilité micro" value="LipSyncSensitivity" min="0.5" max="20.0" increment="0.5" apply-on-change="true" />
+        <slider-setting text="Seuil anti-bruit" value="LipSyncThreshold" min="0.001" max="0.06" increment="0.001" apply-on-change="true" />
 
         <horizontal spacing="3" pad-top="2" pad-bottom="2" pref-height="11" min-height="11">
           <button text="Actualiser micros" on-click="RefreshMics" pref-width="36" pref-height="9" />

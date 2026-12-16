@@ -49,8 +49,8 @@ namespace VRC2BeatSaber.Configuration
         // Microphone LipSync (mouth moves when talking!)
         public virtual bool EnableLipSync { get; set; } = true;
         public virtual string MicrophoneDevice { get; set; } = "";
-        public virtual float LipSyncSensitivity { get; set; } = 2.2f;
-        public virtual float LipSyncThreshold { get; set; } = 0.012f;
+        public virtual float LipSyncSensitivity { get; set; } = 4.0f;
+        public virtual float LipSyncThreshold { get; set; } = 0.005f;
 
         // PhysBones (full-body furry secondary motion)
         public virtual bool EnablePhysBones { get; set; } = true;

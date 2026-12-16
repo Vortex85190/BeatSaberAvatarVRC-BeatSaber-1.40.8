@@ -38,7 +38,7 @@ Bring **any VRChat avatar** (anime / Booth, human, furry, dragon, angel / demon 
    - **SiraUtil** (`>= 3.1.0`)
    - **BeatSaberMarkupLanguage (BSML)** (`>= 1.11.0`)
    - *(Optional recommended: **Camera2** if you stream/record in 3rd person!)*
-3. Go to [**Releases (Latest)**](https://github.com/Vortex85190/BeatSaberAvatarVRC-BeatSaber-1.40.8/releases/latest) and download **`VRC2BeatSaber-1.2.2-bs1.40.8.zip`**.
+3. Go to [**Releases (Latest)**](https://github.com/Vortex85190/BeatSaberAvatarVRC-BeatSaber-1.40.8/releases/latest) and download **`VRC2BeatSaber-1.2.3-bs1.40.8.zip`**.
 4. **Drag & drop the `.zip` file directly onto BSManager!**
    - BSManager automatically extracts `Plugins/VRC2BeatSaber.dll` into the right folder. *(No manual copying needed!)*
 
@@ -47,7 +47,7 @@ Bring **any VRChat avatar** (anime / Booth, human, furry, dragon, angel / demon 
 ### Step 2 — Export Your VRChat Avatar from Unity (3 minutes)
 > **Safe & non-destructive:** The exporter makes a temporary copy during export and **never modifies** your original VRChat avatar or project.
 
-1. From [**Releases (Latest)**](https://github.com/Vortex85190/BeatSaberAvatarVRC-BeatSaber-1.40.8/releases/latest), download **`VRC2BeatSaber-UnityExporter-1.2.2.zip`** and **unzip it** somewhere on your PC (e.g., `Documents\VRC2BeatSaber\`).
+1. From [**Releases (Latest)**](https://github.com/Vortex85190/BeatSaberAvatarVRC-BeatSaber-1.40.8/releases/latest), download **`VRC2BeatSaber-UnityExporter-1.2.3.zip`** and **unzip it** somewhere on your PC (e.g., `Documents\VRC2BeatSaber\`).
 2. Open your VRChat avatar project in **Unity `2022.3.22f1`** and open the scene containing your avatar.
 3. In the top menu bar, click **`Window` → `Package Manager`**.
 4. Click the **`+`** button (top-left of Package Manager) → **`Add package from disk...`**.
@@ -113,8 +113,8 @@ Bring **any VRChat avatar** (anime / Booth, human, furry, dragon, angel / demon 
 |---|---|---|
 | **Mic LipSync** | Moves your avatar's mouth (`vrc.v_*` visemes or Jaw bone) in real time when you speak. | Turn **ON** to talk on stream/videos (uses 30 Hz ring buffer — zero FPS loss). |
 | **Microphone** | Picks which Windows / VR headset microphone drives LipSync. | Select your VR headset mic (e.g., *Oculus Virtual Audio Device*, *Valve Index*, *Virtual Desktop Audio*). |
-| **Mic Sensitivity** (`0.5–6.0`) | Controls how wide the mouth opens when speaking. | Watch the live `[|||||.....]` meter while talking: raise if bars barely move, lower if it maxes out too easily. |
-| **Noise Gate Threshold** (`0.002–0.080`) | Minimum volume required before the mouth opens (blocks background noise). | Stay silent and raise this slider just above the point where breathing/fans/music stop triggering the meter. |
+| **Mic Sensitivity** (`0.5–20.0`) | Controls how wide the mouth opens when speaking (high-headroom perceptual curve for quiet VR headset mics). | Watch the live `[|||||.....]` meter while talking: raise if bars barely move, lower if it maxes out too easily. |
+| **Noise Gate Threshold** (`0.001–0.060`) | Minimum volume required before the mouth opens (blocks background noise). | Stay silent and raise this slider just above the point where breathing/fans/music stop triggering the meter. |
 | **Refresh Mics** | Rescans Windows microphones without restarting Beat Saber. | Click if you plugged in or switched headsets after starting the game. |
 | **Auto Eye Blink** | Triggers natural randomized 160 ms eye blinks on blink blendshapes. | Leave **ON** so your avatar looks alive in Camera2 and the 3D Mirror. |
 
@@ -195,7 +195,7 @@ Importe **n'importe quel avatar VRChat** (anime / Booth, humain, furry, dragon, 
    - **SiraUtil** (`>= 3.1.0`)
    - **BeatSaberMarkupLanguage (BSML)** (`>= 1.11.0`)
    - *(Optionnel recommandé : **Camera2** si tu filmes ou streames en 3ème personne !)*
-3. Va dans [**Releases (Dernière version)**](https://github.com/Vortex85190/BeatSaberAvatarVRC-BeatSaber-1.40.8/releases/latest) et télécharge **`VRC2BeatSaber-1.2.2-bs1.40.8.zip`**.
+3. Va dans [**Releases (Dernière version)**](https://github.com/Vortex85190/BeatSaberAvatarVRC-BeatSaber-1.40.8/releases/latest) et télécharge **`VRC2BeatSaber-1.2.3-bs1.40.8.zip`**.
 4. **Glisse-dépose directement le fichier `.zip` sur la fenêtre de BSManager !**
    - BSManager installe automatiquement `Plugins/VRC2BeatSaber.dll` au bon endroit. *(Aucune copie manuelle à faire !)*
 
@@ -204,7 +204,7 @@ Importe **n'importe quel avatar VRChat** (anime / Booth, humain, furry, dragon, 
 ### Étape 2 — Exporter ton avatar VRChat depuis Unity (3 minutes)
 > **100% sûr :** L'exporteur travaille sur une copie temporaire et **ne modifie jamais** ton avatar VRChat ni ton projet d'origine.
 
-1. Depuis [**Releases (Dernière version)**](https://github.com/Vortex85190/BeatSaberAvatarVRC-BeatSaber-1.40.8/releases/latest), télécharge **`VRC2BeatSaber-UnityExporter-1.2.2.zip`** et **décompresse-le** dans un dossier de ton PC (ex. `Documents\VRC2BeatSaber\`).
+1. Depuis [**Releases (Dernière version)**](https://github.com/Vortex85190/BeatSaberAvatarVRC-BeatSaber-1.40.8/releases/latest), télécharge **`VRC2BeatSaber-UnityExporter-1.2.3.zip`** et **décompresse-le** dans un dossier de ton PC (ex. `Documents\VRC2BeatSaber\`).
 2. Ouvre ton projet d'avatar VRChat dans **Unity `2022.3.22f1`** puis ouvre la scène où se trouve ton avatar.
 3. Dans la barre en haut d'Unity, clique sur **`Window` → `Package Manager`**.
 4. Clique sur le bouton **`+`** (en haut à gauche du Package Manager) → **`Add package from disk...`**.
@@ -270,8 +270,8 @@ Importe **n'importe quel avatar VRChat** (anime / Booth, humain, furry, dragon, 
 |---|---|---|
 | **Bouche micro (LipSync)** | Anime la bouche de ton avatar (`vrc.v_*` ou mâchoire) en direct quand tu parles. | Active pour parler en live/vidéo (échantillonnage 30 Hz léger, zéro perte de FPS). |
 | **Microphone** | Choisit quel micro Windows / casque VR est écouté. | Choisis le micro de ton casque VR (*Oculus Virtual Audio Device*, *Index*, *Virtual Desktop*, etc.). |
-| **Sensibilité micro** (`0.5–6.0`) | Amplifie l'ouverture de la bouche quand tu parles. | Regarde la barre `[|||||.....]` en parlant : monte si la bouche bouge à peine, baisse si elle reste grande ouverte tout le temps. |
-| **Seuil anti-bruit** (`0.002–0.080`) | Volume minimum pour ouvrir la bouche (filtre les bruits de fond). | Ne parle pas et monte le curseur juste assez pour que les ventilateurs / respiration / musique ne fassent plus bouger la barre. |
+| **Sensibilité micro** (`0.5–20.0`) | Amplifie l'ouverture de la bouche quand tu parles (courbe progressive à grand gain adaptée aux micros de casques VR discrets). | Regarde la barre `[|||||.....]` en parlant : monte si la bouche bouge à peine, baisse si elle reste grande ouverte tout le temps. |
+| **Seuil anti-bruit** (`0.001–0.060`) | Volume minimum pour ouvrir la bouche (filtre les bruits de fond). | Ne parle pas et monte le curseur juste assez pour que les ventilateurs / respiration / musique ne fassent plus bouger la barre. |
 | **Actualiser micros** | Recharge la liste des micros Windows sans redémarrer Beat Saber. | Clique si tu as branché ton micro/casque après le lancement du jeu. |
 | **Clignement auto des yeux** | Fait cligner des yeux ton avatar de façon naturelle et aléatoire. | Laisse **activé** pour un avatar vivant dans le Miroir 3D et Camera2. |
 
@@ -340,12 +340,12 @@ Importe **n'importe quel avatar VRChat** (anime / Booth, humain, furry, dragon, 
 
 ### ステップ 1 — Beat Saber へ Mod を導入 (1分)
 1. **BSManager** で **Beat Saber `1.40.8`** を開き、必須 Mod 3 つ（**BSIPA** `>= 4.3.0`、**SiraUtil** `>= 3.1.0`、**BSML** `>= 1.11.0`）を導入します（3人称撮影には **Camera2** 推奨）。
-2. [**Releases (最新版)**](https://github.com/Vortex85190/BeatSaberAvatarVRC-BeatSaber-1.40.8/releases/latest) から **`VRC2BeatSaber-1.2.2-bs1.40.8.zip`** をダウンロードし、**そのまま BSManager にドラッグ＆ドロップ！**（自動で `Plugins/VRC2BeatSaber.dll` に配置されます）
+2. [**Releases (最新版)**](https://github.com/Vortex85190/BeatSaberAvatarVRC-BeatSaber-1.40.8/releases/latest) から **`VRC2BeatSaber-1.2.3-bs1.40.8.zip`** をダウンロードし、**そのまま BSManager にドラッグ＆ドロップ！**（自動で `Plugins/VRC2BeatSaber.dll` に配置されます）
 
 ### ステップ 2 — Unity からアバターを書き出し (3分)
 > 元の VRChat プロジェクトは一切変更しません（一時コピーで非破壊出力）。
 
-1. [**Releases**](https://github.com/Vortex85190/BeatSaberAvatarVRC-BeatSaber-1.40.8/releases/latest) から **`VRC2BeatSaber-UnityExporter-1.2.2.zip`** をダウンロードして解凍します。
+1. [**Releases**](https://github.com/Vortex85190/BeatSaberAvatarVRC-BeatSaber-1.40.8/releases/latest) から **`VRC2BeatSaber-UnityExporter-1.2.3.zip`** をダウンロードして解凍します。
 2. **Unity `2022.3.22f1`** でプロジェクトを開き、**`Window` → `Package Manager` → 左上 `+` → `Add package from disk...`** から `com.vrc2beatsaber.exporter/package.json` を開きます。
 3. **`Tools` → `VRC to Beat Saber Optimizer`** を開き、Hierarchy からアバターをドラッグ → **Analyze** → `<Beat Saber>\VrcAvatars\` に `.vrcbs` を書き出します。
 
@@ -394,10 +394,10 @@ Nutze **jeden VRChat-Humanoid-Avatar** (Anime/Booth, Mensch, Furry, Drache, Enge
 
 ### Schritt 1 — Mod installieren (1 Minute)
 1. Installiere in **BSManager** (`1.40.8`): **BSIPA** (`>= 4.3.0`), **SiraUtil** (`>= 3.1.0`), **BSML** (`>= 1.11.0`) *(optional: **Camera2**)*.
-2. Lade **`VRC2BeatSaber-1.2.2-bs1.40.8.zip`** aus [**Releases**](https://github.com/Vortex85190/BeatSaberAvatarVRC-BeatSaber-1.40.8/releases/latest) herunter und **ziehe die `.zip` direkt auf BSManager**.
+2. Lade **`VRC2BeatSaber-1.2.3-bs1.40.8.zip`** aus [**Releases**](https://github.com/Vortex85190/BeatSaberAvatarVRC-BeatSaber-1.40.8/releases/latest) herunter und **ziehe die `.zip` direkt auf BSManager**.
 
 ### Schritt 2 — Avatar aus Unity exportieren (3 Minuten)
-1. Lade **`VRC2BeatSaber-UnityExporter-1.2.2.zip`** herunter und entpacke es.
+1. Lade **`VRC2BeatSaber-UnityExporter-1.2.3.zip`** herunter und entpacke es.
 2. Öffne dein Projekt in **Unity `2022.3.22f1`** → **`Window` → `Package Manager` → `+` → `Add package from disk...`** → `com.vrc2beatsaber.exporter/package.json`.
 3. Öffne **`Tools` → `VRC to Beat Saber Optimizer`**, ziehe deinen Avatar hinein → **Analyze** → exportiere `.vrcbs` in `<Beat Saber>\VrcAvatars\` *(Originalprojekt bleibt unangetastet)*.
 
@@ -429,10 +429,10 @@ Usa **cualquier avatar VRChat Humanoid** (anime/Booth, humano, furry, dragón, �
 
 ### Paso 1 — Instalar el Mod (1 minuto)
 1. En **BSManager** (`1.40.8`), instala **BSIPA** (`>= 4.3.0`), **SiraUtil** (`>= 3.1.0`) y **BSML** (`>= 1.11.0`) *(opcional: **Camera2**)*.
-2. Descarga **`VRC2BeatSaber-1.2.2-bs1.40.8.zip`** desde [**Releases**](https://github.com/Vortex85190/BeatSaberAvatarVRC-BeatSaber-1.40.8/releases/latest) y **arrastra el `.zip` directamente sobre BSManager**.
+2. Descarga **`VRC2BeatSaber-1.2.3-bs1.40.8.zip`** desde [**Releases**](https://github.com/Vortex85190/BeatSaberAvatarVRC-BeatSaber-1.40.8/releases/latest) y **arrastra el `.zip` directamente sobre BSManager**.
 
 ### Paso 2 — Exportar tu avatar desde Unity (3 minutos)
-1. Descarga y descomprime **`VRC2BeatSaber-UnityExporter-1.2.2.zip`**.
+1. Descarga y descomprime **`VRC2BeatSaber-UnityExporter-1.2.3.zip`**.
 2. Abre tu proyecto en **Unity `2022.3.22f1`** → **`Window` → `Package Manager` → `+` → `Add package from disk...`** → `com.vrc2beatsaber.exporter/package.json`.
 3. Abre **`Tools` → `VRC to Beat Saber Optimizer`**, arrastra tu avatar → **Analyze** → exporta `.vrcbs` en `<Beat Saber>\VrcAvatars\` *(nunca modifica tu proyecto original)*.
 
@@ -464,10 +464,10 @@ Abre Beat Saber → menú izquierdo **Mods → `VRC Avatar`** *(detecta español
 
 ### 1단계 — 모드 설치 (1분)
 1. **BSManager**(`1.40.8`)에서 **BSIPA** (`>= 4.3.0`), **SiraUtil** (`>= 3.1.0`), **BSML** (`>= 1.11.0`)을 설치합니다 *(선택: **Camera2**)*.
-2. [**Releases**](https://github.com/Vortex85190/BeatSaberAvatarVRC-BeatSaber-1.40.8/releases/latest)에서 **`VRC2BeatSaber-1.2.2-bs1.40.8.zip`**을 다운로드해 **BSManager 창에 드래그 앤 드롭**하세요.
+2. [**Releases**](https://github.com/Vortex85190/BeatSaberAvatarVRC-BeatSaber-1.40.8/releases/latest)에서 **`VRC2BeatSaber-1.2.3-bs1.40.8.zip`**을 다운로드해 **BSManager 창에 드래그 앤 드롭**하세요.
 
 ### 2단계 — Unity에서 아바타 내보내기 (3분)
-1. **`VRC2BeatSaber-UnityExporter-1.2.2.zip`**을 다운로드하고 압축을 풉니다.
+1. **`VRC2BeatSaber-UnityExporter-1.2.3.zip`**을 다운로드하고 압축을 풉니다.
 2. **Unity `2022.3.22f1`**에서 **`Window` → `Package Manager` → `+` → `Add package from disk...`** → `com.vrc2beatsaber.exporter/package.json`을 선택합니다.
 3. **`Tools` → `VRC to Beat Saber Optimizer`**에서 아바타 드래그 → **Analyze** → `<Beat Saber>\VrcAvatars\`로 `.vrcbs`를 내보냅니다 *(원본 프로젝트는 절대 수정되지 않습니다)*.
 

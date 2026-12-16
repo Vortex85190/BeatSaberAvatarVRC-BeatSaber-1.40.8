@@ -45,6 +45,20 @@ namespace VRC2BeatSaber.Audio
         public bool HasVisemes => _faceRenderer != null && (_idxAa >= 0 || _idxOh >= 0 || _idxIh >= 0);
         public string ActiveMicrophoneName => _activeDevice ?? "(Défaut)";
 
+        /// <summary>
+        /// Maps raw microphone RMS to a normalized 0..1 mouth opening level using a noise gate
+        /// and gentle perceptual compression (pow 0.72) with high headroom for quiet VR headset mics.
+        /// </summary>
+        public static float EvaluateVoiceLevel(float rms, float threshold, float sensitivity)
+        {
+            float thr = Mathf.Clamp(threshold, 0.0005f, 0.15f);
+            float sens = Mathf.Clamp(sensitivity, 0.5f, 25.0f);
+            if (rms <= thr) return 0f;
+
+            float raw = (rms - thr) * sens * 18.0f;
+            return Mathf.Clamp01(Mathf.Pow(Mathf.Max(0f, raw), 0.72f));
+        }
+
         public void Initialize(VrcBsAvatarManifest manifest)
         {
             _faceRenderer = null;
@@ -229,10 +243,10 @@ namespace VRC2BeatSaber.Audio
                         }
 
                         float rms = Mathf.Sqrt(sumSq / AnalysisWindow);
-                        float threshold = cfg != null ? Mathf.Clamp(cfg.LipSyncThreshold, 0.001f, 0.2f) : 0.012f;
-                        float sensitivity = cfg != null ? Mathf.Clamp(cfg.LipSyncSensitivity, 0.5f, 8.0f) : 2.2f;
+                        float threshold = cfg != null ? cfg.LipSyncThreshold : 0.005f;
+                        float sensitivity = cfg != null ? cfg.LipSyncSensitivity : 4.0f;
 
-                        _targetNorm = rms > threshold ? Mathf.Clamp01((rms - threshold) * sensitivity * 8.5f) : 0f;
+                        _targetNorm = EvaluateVoiceLevel(rms, threshold, sensitivity);
                         _targetZcr = (float)zeroCrossings / AnalysisWindow;
                     }
                 }

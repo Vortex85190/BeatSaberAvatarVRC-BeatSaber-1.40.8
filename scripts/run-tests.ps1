@@ -234,6 +234,19 @@ try {
     Assert-True "AudioLink treble impulse drives Band 3 > 0.4 and Bass == 0" ($alArgs2[4] -gt 0.4 -and $alArgs2[1] -lt 0.001) "bass=$($alArgs2[1]) treble=$($alArgs2[4])"
 
     # ------------------------------------------------------------------
+    # Test 5d2: AvatarLipSyncController.EvaluateVoiceLevel (quiet VR mic headroom + noise gate)
+    # ------------------------------------------------------------------
+    $lipType = $bsAsm.GetType("VRC2BeatSaber.Audio.AvatarLipSyncController")
+    $evalVoice = $lipType.GetMethod("EvaluateVoiceLevel", [System.Reflection.BindingFlags]"Public,Static")
+    Assert-True "AvatarLipSyncController.EvaluateVoiceLevel method found" ($null -ne $evalVoice)
+    $silentLvl = [float]$evalVoice.Invoke($null, @([float]0.004, [float]0.005, [float]10.0))
+    $quietMaxLvl = [float]$evalVoice.Invoke($null, @([float]0.010, [float]0.005, [float]20.0))
+    $normalDefLvl = [float]$evalVoice.Invoke($null, @([float]0.015, [float]0.005, [float]4.0))
+    Assert-Near "EvaluateVoiceLevel stays 0 below noise gate threshold" $silentLvl 0.0 0.0001
+    Assert-True "EvaluateVoiceLevel gives full opening on quiet VR mic at high sensitivity" ($quietMaxLvl -gt 0.95) "got=$quietMaxLvl"
+    Assert-True "EvaluateVoiceLevel gives expressive opening on normal VR mic at default 4.0" ($normalDefLvl -gt 0.65 -and $normalDefLvl -le 1.0) "got=$normalDefLvl"
+
+    # ------------------------------------------------------------------
     # Test 5e: ModLocalization (EN, FR, JA, DE, ES, KO + language normalization)
     # ------------------------------------------------------------------
     $locType = $bsAsm.GetType("VRC2BeatSaber.Localization.ModLocalization")
