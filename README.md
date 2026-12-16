@@ -170,7 +170,7 @@ Bring **any VRChat avatar** (anime / Booth, human, furry, dragon, angel / demon 
 - **Project Direction, Design & VR Testing:** **Vortex (`Vortex85190`)**
 - **AI-Assisted Development:** Co-designed, implemented, and tested with **Google Antigravity** (powered by **Gemini / Google DeepMind**).
 - **Community Credits:** **BSMG**, **VRChat**, **AudioLink**, and **Poiyomi / lilToon**.
-- **License:** MIT — see [LICENSE](LICENSE).
+- **License:** Non-Commercial (Free to use, modify & stream; **selling, reselling, or paywalling is strictly prohibited**) — see [LICENSE](LICENSE).
 
 [↑ Back to Language Selector](#top)
 
@@ -327,7 +327,7 @@ Importe **n'importe quel avatar VRChat** (anime / Booth, humain, furry, dragon, 
 - **Direction, design & tests VR :** **Vortex (`Vortex85190`)**
 - **Développement assisté par IA :** Co-conçu, implémenté et testé avec **Google Antigravity** (propulsé par **Gemini / Google DeepMind**).
 - **Communauté :** **BSMG**, **VRChat**, **AudioLink**, **Poiyomi / lilToon**.
-- **Licence :** MIT — voir [LICENSE](LICENSE).
+- **Licence :** Non commerciale (utilisation, modification et streaming gratuits ; **vente, revente et mise sous paywall strictement interdites**) — voir [LICENSE](LICENSE).
 
 [↑ Retour au choix de la langue](#top)
 
@@ -381,7 +381,7 @@ Beat Saber 起動 → 左メニュー **Mods → `VRC Avatar`** を開きます�
 
 ### 依存関係・クレジット & AI 開示
 - **必須：** Beat Saber `1.40.8`, **[BSIPA](https://github.com/bsmg/BeatSaber-IPA-Reloaded)**, **[SiraUtil](https://github.com/Auros/SiraUtil)**, **[BSML](https://github.com/monkeymanboy/BeatSaberMarkupLanguage)**, **Newtonsoft.Json**。**任意：** **[Camera2](https://github.com/kinsi55/BeatSaber_Camera2)**, **[CustomAvatars](https://github.com/nicoco007/BeatSaberCustomAvatars)**, **[AssetBundleLoadingTools](https://github.com/legoandmars/AssetBundleLoadingTools)**。
-- **企画・ディレクション・VR テスト：** **Vortex (`Vortex85190`)** | **AI 開発支援：** **Google Antigravity** (**Gemini / Google DeepMind**) | **ライセンス：** MIT ([LICENSE](LICENSE))。
+- **企画・ディレクション・VR テスト：** **Vortex (`Vortex85190`)** | **AI 開発支援：** **Google Antigravity** (**Gemini / Google DeepMind**) | **ライセンス：** 非商用ライセンス（無料利用・配信可／販売・有料配布禁止 — [LICENSE](LICENSE)）。
 
 [↑ 言語選択に戻る](#top)
 
@@ -416,7 +416,7 @@ Starte Beat Saber → links **Mods → `VRC Avatar`** *(erkennt Deutsch automati
 
 ### Abhängigkeiten, Credits & KI-Hinweis
 - **Erforderlich:** Beat Saber `1.40.8`, **[BSIPA](https://github.com/bsmg/BeatSaber-IPA-Reloaded)**, **[SiraUtil](https://github.com/Auros/SiraUtil)**, **[BSML](https://github.com/monkeymanboy/BeatSaberMarkupLanguage)**, **Newtonsoft.Json**. **Optional:** **[Camera2](https://github.com/kinsi55/BeatSaber_Camera2)**, **[CustomAvatars](https://github.com/nicoco007/BeatSaberCustomAvatars)**, **[AssetBundleLoadingTools](https://github.com/legoandmars/AssetBundleLoadingTools)**.
-- **Leitung & VR-Tests:** **Vortex (`Vortex85190`)** | **KI-Entwicklung:** **Google Antigravity** (**Gemini / Google DeepMind**) | **Lizenz:** MIT ([LICENSE](LICENSE)).
+- **Leitung & VR-Tests:** **Vortex (`Vortex85190`)** | **KI-Entwicklung:** **Google Antigravity** (**Gemini / Google DeepMind**) | **Lizenz:** Nicht-kommerziell (kostenlos nutzbar & streambar; Verkauf/Paywall verboten — [LICENSE](LICENSE)).
 
 [↑ Zurück zur Sprachauswahl](#top)
 
@@ -451,7 +451,7 @@ Abre Beat Saber → menú izquierdo **Mods → `VRC Avatar`** *(detecta español
 
 ### Dependencias, Créditos y Transparencia IA
 - **Requeridas:** Beat Saber `1.40.8`, **[BSIPA](https://github.com/bsmg/BeatSaber-IPA-Reloaded)**, **[SiraUtil](https://github.com/Auros/SiraUtil)**, **[BSML](https://github.com/monkeymanboy/BeatSaberMarkupLanguage)**, **Newtonsoft.Json**. **Opcionales:** **[Camera2](https://github.com/kinsi55/BeatSaber_Camera2)**, **[CustomAvatars](https://github.com/nicoco007/BeatSaberCustomAvatars)**, **[AssetBundleLoadingTools](https://github.com/legoandmars/AssetBundleLoadingTools)**.
-- **Dirección y pruebas VR:** **Vortex (`Vortex85190`)** | **Desarrollo asistido por IA:** **Google Antigravity** (**Gemini / Google DeepMind**) | **Licencia:** MIT ([LICENSE](LICENSE)).
+- **Dirección y pruebas VR:** **Vortex (`Vortex85190`)** | **Desarrollo asistido por IA:** **Google Antigravity** (**Gemini / Google DeepMind**) | **Licencia:** No comercial (uso y streaming gratuitos; prohibida la venta o paywall — [LICENSE](LICENSE)).
 
 [↑ Volver al selector de idioma](#top)
 
@@ -486,6 +486,6 @@ Beat Saber 실행 → 왼쪽 메뉴 **Mods → `VRC Avatar`** *(한국어 자동
 
 ### 의존성, 크레딧 및 AI 고지
 - **필수:** Beat Saber `1.40.8`, **[BSIPA](https://github.com/bsmg/BeatSaber-IPA-Reloaded)**, **[SiraUtil](https://github.com/Auros/SiraUtil)**, **[BSML](https://github.com/monkeymanboy/BeatSaberMarkupLanguage)**, **Newtonsoft.Json**. **선택:** **[Camera2](https://github.com/kinsi55/BeatSaber_Camera2)**, **[CustomAvatars](https://github.com/nicoco007/BeatSaberCustomAvatars)**, **[AssetBundleLoadingTools](https://github.com/legoandmars/AssetBundleLoadingTools)**.
-- **기획 및 VR 테스트:** **Vortex (`Vortex85190`)** | **AI 지원 개발:** **Google Antigravity** (**Gemini / Google DeepMind**) | **라이선스:** MIT ([LICENSE](LICENSE)).
+- **기획 및 VR 테스트:** **Vortex (`Vortex85190`)** | **AI 지원 개발:** **Google Antigravity** (**Gemini / Google DeepMind**) | **라이선스:** 비상업적 라이선스 (무료 사용 및 방송 허용 / 판매・유료 배포 금지 — [LICENSE](LICENSE)).
 
 [↑ 언어 선택으로 돌아가기](#top)
