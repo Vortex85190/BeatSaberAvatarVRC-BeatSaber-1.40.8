@@ -174,23 +174,12 @@ namespace VRC2BeatSaber.UI
             NotifyPropertyChanged(nameof(ShowMenuMirrorPreview));
         }
 
-        [UIAction("CalibrateHeight")]
-        public void CalibrateHeight()
+        [UIAction("CalibrateTPose")]
+        public void CalibrateTPose()
         {
             var ik = _manager?.CurrentAvatar?.IKController;
             if (ik != null)
-                ik.StartTimedHeightCalibration(3f);
-            else
-                _calibrationFeedback = "Aucun avatar chargé.";
-            RefreshAllBindings();
-        }
-
-        [UIAction("CalibrateArmSpan")]
-        public void CalibrateArmSpan()
-        {
-            var ik = _manager?.CurrentAvatar?.IKController;
-            if (ik != null)
-                ik.StartTimedArmSpanCalibration(4f);
+                ik.StartTimedUnifiedTPoseCalibration(4f);
             else
                 _calibrationFeedback = "Aucun avatar chargé.";
             RefreshAllBindings();
@@ -272,8 +261,8 @@ namespace VRC2BeatSaber.UI
             {
                 var ik = _manager?.CurrentAvatar?.IKController;
                 if (ik == null) return "Charge un avatar pour voir les mesures VR en direct.";
-                string handsState = ik.IsFpfcOrIdleHands ? "FPFC / Mains repos" : $"Mains : {ik.LiveHandDistance:F2}m";
-                return $"Casque : {ik.LiveHeadHeight:F2}m  |  {handsState}  |  Échelle : {ik.AppliedScale:F2}x";
+                string handsState = ik.IsFpfcOrIdleHands ? "FPFC / Mains repos" : $"Envergure : {ik.LiveHandDistance:F2}m";
+                return $"Casque : {ik.LiveHeadHeight:F2}m  |  {handsState}  |  Corps : {ik.AppliedScale:F2}x  |  Bras : {PluginConfig.Instance.ArmScaleMultiplier:F2}x";
             }
         }
 

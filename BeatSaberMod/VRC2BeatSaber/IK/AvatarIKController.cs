@@ -92,7 +92,7 @@ namespace VRC2BeatSaber.IK
         public float AppliedScale { get; private set; } = 1.0f;
         public bool IsFpfcOrIdleHands { get; private set; }
         public bool IsCalibrationCountdownRunning { get; private set; }
-        public string CalibrationStatusMessage { get; private set; } = "Debout pour la taille, ou clique Auto Bras (compte à rebours 4s).";
+        public string CalibrationStatusMessage { get; private set; } = "Clique sur Calibrer T-Pose (4s) : debout, bras écartés, tête au milieu.";
         public float AvatarReferenceEyeHeight => _avatarEyeHeight;
         public float AvatarReferenceArmSpan => _avatarArmSpan;
 
@@ -178,26 +178,21 @@ namespace VRC2BeatSaber.IK
         }
 
         /// <summary>
-        /// Starts a 3-second countdown so the player can stand up straight, then auto-calibrates
-        /// player eye height AND aligns the floor level automatically!
+        /// Unified 1-button T-Pose calibration (4s countdown):
+        /// Stand straight with arms stretched out horizontally and head centered between both arms.
+        /// Calibrates in one shot:
+        /// 1) Player height -> true body scale (never giant)
+        /// 2) Centered arm span (head centered between left & right hands) -> ArmScaleMultiplier
+        /// 3) Head-to-shoulder forward alignment (keeps head centered on the arm line)
+        /// 4) Automatic floor grounding (FloorOffset = 0)
         /// </summary>
-        public void StartTimedHeightCalibration(float countdownSeconds = 3f)
+        public void StartTimedUnifiedTPoseCalibration(float countdownSeconds = 4f)
         {
             if (_calibrationCoroutine != null) StopCoroutine(_calibrationCoroutine);
-            _calibrationCoroutine = StartCoroutine(CalibrationCountdownRoutine(false, countdownSeconds));
+            _calibrationCoroutine = StartCoroutine(CalibrationCountdownRoutine(countdownSeconds));
         }
 
-        /// <summary>
-        /// Starts a 4-second countdown so the player has time to drop controllers / stretch both arms
-        /// straight out into a T-Pose, then averages arm span + eye height + auto floor level!
-        /// </summary>
-        public void StartTimedArmSpanCalibration(float countdownSeconds = 4f)
-        {
-            if (_calibrationCoroutine != null) StopCoroutine(_calibrationCoroutine);
-            _calibrationCoroutine = StartCoroutine(CalibrationCountdownRoutine(true, countdownSeconds));
-        }
-
-        private IEnumerator CalibrationCountdownRoutine(bool calibrateArmSpan, float seconds)
+        private IEnumerator CalibrationCountdownRoutine(float seconds)
         {
             IsCalibrationCountdownRunning = true;
             float remaining = Mathf.Max(1f, seconds);
@@ -205,27 +200,55 @@ namespace VRC2BeatSaber.IK
             while (remaining > 0f)
             {
                 int secCeil = Mathf.CeilToInt(remaining);
-                CalibrationStatusMessage = calibrateArmSpan
-                    ? $"Mets-toi en T-Pose (bras écartés) ! Mesure dans {secCeil}s... (actuel : {LiveHandDistance:F2}m)"
-                    : $"Tiens-toi bien droit ! Mesure de la taille dans {secCeil}s... (casque : {LiveHeadHeight:F2}m)";
+                CalibrationStatusMessage =
+                    $"Debout en T-Pose (bras écartés, tête au milieu) ! {secCeil}s... (H:{LiveHeadHeight:F2}m | Bras:{LiveHandDistance:F2}m)";
                 yield return new WaitForSecondsRealtime(0.1f);
                 remaining -= 0.1f;
             }
 
-            // Sample for 0.4s to average out minor hand/head jitter
+            // Sample 8 frames (0.4s) to average out minor VR tracking jitter
             float sumHeight = 0f;
             float sumSpan = 0f;
+            float sumHeadForwardFromArms = 0f;
             int samples = 0;
+            int validHandSamples = 0;
+
             for (int i = 0; i < 8; i++)
             {
-                sumHeight += LiveHeadHeight;
-                sumSpan += LiveHandDistance;
-                samples++;
+                if (TryGetTrackingPose(out Vector3 hPos, out Quaternion hRot,
+                                       out Vector3 lPos, out _, out Vector3 rPos, out _, out bool tracked))
+                {
+                    sumHeight += hPos.y;
+                    samples++;
+
+                    if (tracked)
+                    {
+                        float directSpan = Vector3.Distance(lPos, rPos);
+                        if (directSpan >= 0.55f && directSpan <= 2.5f)
+                        {
+                            // Measure arm span centered around the head (left-to-head + head-to-right horizontal)
+                            Vector3 midArms = (lPos + rPos) * 0.5f;
+                            Vector3 headFwd = hRot * Vector3.forward;
+                            headFwd.y = 0f;
+                            headFwd = headFwd.sqrMagnitude > 0.001f ? headFwd.normalized : Vector3.forward;
+
+                            // Project hands onto the left-right line passing through the head
+                            Vector3 headRight = Vector3.Cross(Vector3.up, headFwd).normalized;
+                            float leftReach = Mathf.Abs(Vector3.Dot(lPos - hPos, headRight));
+                            float rightReach = Mathf.Abs(Vector3.Dot(rPos - hPos, headRight));
+                            float centeredSpan = Mathf.Max(directSpan, leftReach + rightReach);
+
+                            sumSpan += centeredSpan;
+                            // How far forward the HMD sits ahead of the arm midpoint line
+                            sumHeadForwardFromArms += Vector3.Dot(hPos - midArms, headFwd);
+                            validHandSamples++;
+                        }
+                    }
+                }
                 yield return new WaitForSecondsRealtime(0.05f);
             }
 
-            float avgHeight = sumHeight / Mathf.Max(1, samples);
-            float avgSpan = sumSpan / Mathf.Max(1, samples);
+            float avgHeight = samples > 0 ? (sumHeight / samples) : LiveHeadHeight;
             var cfg = PluginConfig.Instance;
 
             if (avgHeight >= 0.7f && avgHeight <= 2.5f)
@@ -235,49 +258,46 @@ namespace VRC2BeatSaber.IK
 
             // Auto-level floor so soles rest flush on Beat Saber's y = 0 platform!
             cfg.FloorOffset = 0f;
+            cfg.AutoHeightScale = true;
+            cfg.ManualScale = 1.0f;
 
-            if (calibrateArmSpan)
+            float bodyScale = Mathf.Clamp(cfg.CalibratedPlayerHeight / Mathf.Max(0.5f, _avatarEyeHeight), 0.5f, 2.0f);
+
+            if (validHandSamples >= 4)
             {
-                if (avgSpan >= 0.55f && avgSpan <= 2.5f)
-                {
-                    cfg.CalibratedPlayerArmSpan = avgSpan;
-                    cfg.CalibrationMode = "ArmSpan";
-                    cfg.ManualScale = 1.0f;
+                float avgSpan = sumSpan / validHandSamples;
+                float avgHeadFwd = sumHeadForwardFromArms / validHandSamples;
 
-                    // Keep body height true to the player (NEVER giant!) and calibrate ARM LENGTH from T-Pose span!
-                    float bodyScale = Mathf.Clamp(cfg.CalibratedPlayerHeight / Mathf.Max(0.5f, _avatarEyeHeight), 0.5f, 2.0f);
-                    float shoulderSpan = 0.30f * bodyScale;
-                    if (_leftUpperArm != null && _rightUpperArm != null)
-                    {
-                        float unscaledShoulders = Vector3.Distance(_leftUpperArm.position, _rightUpperArm.position)
-                                                  / Mathf.Max(0.001f, transform.lossyScale.y);
-                        if (unscaledShoulders > 0.12f && unscaledShoulders < 0.7f)
-                            shoulderSpan = unscaledShoulders * bodyScale;
-                    }
-                    float avatarPalmSpan = (_avatarArmSpan + _leftWristToPalmDist + _rightWristToPalmDist) * bodyScale;
-                    float armReachAvail = Mathf.Max(0.25f, avatarPalmSpan - shoulderSpan);
-                    float armReachNeeded = Mathf.Max(0.25f, avgSpan - shoulderSpan);
-                    cfg.ArmScaleMultiplier = Mathf.Clamp(armReachNeeded / armReachAvail, 0.75f, 1.35f);
+                cfg.CalibratedPlayerArmSpan = avgSpan;
+                cfg.CalibrationMode = "ArmSpan";
 
-                    cfg.Changed();
-                    CalibrationStatusMessage =
-                        $"OK T-Pose ! Taille {bodyScale:F2}x | Bras {cfg.ArmScaleMultiplier:F2}x | Sol auto";
-                }
-                else
+                // Keep body height true to the player (NEVER giant!) and calibrate ARM LENGTH from T-Pose span!
+                float shoulderSpan = 0.30f * bodyScale;
+                if (_leftUpperArm != null && _rightUpperArm != null)
                 {
-                    cfg.Changed();
-                    CalibrationStatusMessage =
-                        $"Envergure trop faible ({avgSpan:F2}m — bras écartés en VR ?). Taille + sol calibrés.";
+                    float unscaledShoulders = Vector3.Distance(_leftUpperArm.position, _rightUpperArm.position)
+                                              / Mathf.Max(0.001f, transform.lossyScale.y);
+                    if (unscaledShoulders > 0.12f && unscaledShoulders < 0.7f)
+                        shoulderSpan = unscaledShoulders * bodyScale;
                 }
+                float avatarPalmSpan = (_avatarArmSpan + _leftWristToPalmDist + _rightWristToPalmDist) * bodyScale;
+                float armReachAvail = Mathf.Max(0.25f, avatarPalmSpan - shoulderSpan);
+                float armReachNeeded = Mathf.Max(0.25f, avgSpan - shoulderSpan);
+                cfg.ArmScaleMultiplier = Mathf.Clamp(armReachNeeded / armReachAvail, 0.75f, 1.35f);
+
+                // Keep head naturally centered between both arms (clamped so body never drifts far from HMD)
+                cfg.HeadZOffset = Mathf.Clamp(-avgHeadFwd * 0.5f, -0.10f, 0.06f);
+
+                cfg.Changed();
+                CalibrationStatusMessage =
+                    $"OK T-Pose ! Taille {cfg.CalibratedPlayerHeight:F2}m ({bodyScale:F2}x) | Bras {cfg.ArmScaleMultiplier:F2}x | Sol auto";
             }
             else
             {
                 cfg.CalibrationMode = "Height";
-                cfg.AutoHeightScale = true;
-                cfg.ManualScale = 1.0f;
                 cfg.Changed();
                 CalibrationStatusMessage =
-                    $"OK Taille ! {cfg.CalibratedPlayerHeight:F2}m (échelle {cfg.CalibratedPlayerHeight / _avatarEyeHeight:F2}x) | Sol auto";
+                    $"OK Taille {cfg.CalibratedPlayerHeight:F2}m ({bodyScale:F2}x) + Sol auto (écarte les bras en VR pour l'envergure)";
             }
 
             IsCalibrationCountdownRunning = false;

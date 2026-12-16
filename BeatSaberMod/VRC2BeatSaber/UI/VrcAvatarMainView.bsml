@@ -36,9 +36,8 @@
         </vertical>
 
         <horizontal spacing="2" pad-top="2" pad-bottom="2" pref-height="10">
-          <action-button text="Auto Taille (3s)" on-click="CalibrateHeight" pref-width="34" pref-height="9" />
-          <action-button text="Auto Bras T-Pose (4s)" on-click="CalibrateArmSpan" pref-width="42" pref-height="9" />
-          <button text="Reset" on-click="ResetCalibration" pref-width="20" pref-height="9" />
+          <action-button text="Calibrer Taille &amp; Bras T-Pose (4s)" on-click="CalibrateTPose" pref-width="74" pref-height="9" />
+          <button text="Reset" on-click="ResetCalibration" pref-width="22" pref-height="9" />
         </horizontal>
 
         <dropdown-list-setting text="Mode de calibration" value="CalibrationMode" choices="CalibrationModes" apply-on-change="true" />

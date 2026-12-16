@@ -134,27 +134,14 @@ namespace VRC2BeatSaber.UI
             Notify(nameof(StatusText));
         }
 
-        [UIAction("CalibrateHeight")]
-        public void CalibrateHeight()
+        [UIAction("CalibrateTPose")]
+        public void CalibrateTPose()
         {
             var ik = _manager.CurrentAvatar?.IKController;
             if (ik != null)
             {
-                ik.StartTimedHeightCalibration(3f);
-                _quickFeedback = "Compte à rebours 3s : tiens-toi droit !";
-            }
-            else _quickFeedback = "Aucun avatar chargé.";
-            Notify(nameof(StatusText));
-        }
-
-        [UIAction("CalibrateArmSpan")]
-        public void CalibrateArmSpan()
-        {
-            var ik = _manager.CurrentAvatar?.IKController;
-            if (ik != null)
-            {
-                ik.StartTimedArmSpanCalibration(4f);
-                _quickFeedback = "Compte à rebours 4s : bras en T-Pose !";
+                ik.StartTimedUnifiedTPoseCalibration(4f);
+                _quickFeedback = "Compte à rebours 4s : debout en T-Pose (tête au milieu des bras) !";
             }
             else _quickFeedback = "Aucun avatar chargé.";
             Notify(nameof(StatusText));
