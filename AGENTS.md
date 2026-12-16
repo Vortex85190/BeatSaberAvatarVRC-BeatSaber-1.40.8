@@ -72,7 +72,7 @@ VRC2BeatSaber/
 ### ALWAYS
 - Read the relevant capability spec in `specs/capabilities/` before modifying behavior.
 - Update the matching spec (and `specs/ARCHITECTURE.md` if `vrcbs_manifest.json` changes) alongside code edits so specs never drift.
-- Run `.\scripts\verify-all.ps1` after every code change to verify **0 errors** on BOTH Beat Saber 1.40.8 and Unity 2022.3.22f1.
+- Run `.\scripts\verify-all.ps1` after every code change / milestone to verify **0 errors** on BOTH Beat Saber 1.40.8 and Unity 2022.3.22f1, manifest field parity, and all automated regression tests (`.\scripts\run-tests.ps1`), then validate live in Unity / Beat Saber at every milestone.
 - Keep `VrcBsAvatarManifest` JSON fields 100% synchronized between `UnityPlugin/.../Runtime/VrcBsAvatarManifest.cs` and `BeatSaberMod/.../Models/VrcBsManifest.cs`.
 - Keep runtime `LateUpdate` loops (IK, PhysBones, LipSync) allocation-free (no per-frame LINQ/new lists/closures).
 - Deploy via `.\scripts\deploy-mod.ps1` so a running Beat Saber instance receives the DLL safely via `IPA\Pending\Plugins\`.

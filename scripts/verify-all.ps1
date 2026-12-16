@@ -12,7 +12,7 @@ Write-Host " VRC2BeatSaber - Full Verification Suite (SDD/AX)" -ForegroundColor 
 Write-Host "=================================================" -ForegroundColor Cyan
 
 # 1. Build Beat Saber 1.40.8 Mod
-Write-Host "`n[1/4] Building Beat Saber 1.40.8 Mod (Release)..." -ForegroundColor Yellow
+Write-Host "`n[1/5] Building Beat Saber 1.40.8 Mod (Release)..." -ForegroundColor Yellow
 $bsProj = Join-Path $repoRoot "BeatSaberMod\VRC2BeatSaber\VRC2BeatSaber.csproj"
 dotnet build $bsProj -c Release -p:BeatSaberDir="$BeatSaberDir" -v minimal
 if ($LASTEXITCODE -ne 0) {
@@ -21,7 +21,7 @@ if ($LASTEXITCODE -ne 0) {
 }
 
 # 2. Verify Embedded Resources in VRC2BeatSaber.dll
-Write-Host "`n[2/4] Verifying BSIPA manifest & BSML embedded resources..." -ForegroundColor Yellow
+Write-Host "`n[2/5] Verifying BSIPA manifest & BSML embedded resources..." -ForegroundColor Yellow
 $dllPath = Join-Path $repoRoot "BeatSaberMod\VRC2BeatSaber\bin\Release\net472\VRC2BeatSaber.dll"
 $bytes = [System.IO.File]::ReadAllBytes($dllPath)
 $asm = [System.Reflection.Assembly]::Load($bytes)
@@ -41,7 +41,7 @@ foreach ($req in $requiredResources) {
 }
 
 # 3. Verify Unity 2022.3.22f1 Plugin Compilation
-Write-Host "`n[3/4] Compiling Unity Exporter Plugin against Unity 2022.3.22f1..." -ForegroundColor Yellow
+Write-Host "`n[3/5] Compiling Unity Exporter Plugin against Unity 2022.3.22f1..." -ForegroundColor Yellow
 $managed = Join-Path $UnityEditorDir "Editor\Data\Managed\UnityEngine"
 if (Test-Path $managed) {
     $tmpDir = Join-Path $env:TEMP "VRC2BS_VerifyUnity"
@@ -84,7 +84,7 @@ if (Test-Path $managed) {
 }
 
 # 4. Verify Manifest Schema Parity (Unity <-> Beat Saber)
-Write-Host "`n[4/4] Verifying VrcBsAvatarManifest JSON field parity (Unity <-> Beat Saber)..." -ForegroundColor Yellow
+Write-Host "`n[4/5] Verifying VrcBsAvatarManifest JSON field parity (Unity <-> Beat Saber)..." -ForegroundColor Yellow
 $unityManifest = Get-Content (Join-Path $repoRoot "UnityPlugin\com.vrc2beatsaber.exporter\Runtime\VrcBsAvatarManifest.cs") -Raw
 $bsManifest = Get-Content (Join-Path $repoRoot "BeatSaberMod\VRC2BeatSaber\Models\VrcBsManifest.cs") -Raw
 
@@ -111,6 +111,16 @@ foreach ($cls in @("VrcBsAvatarManifest", "VrcBsHumanoidBoneMap", "VrcBsVisemeMa
 if ($failed) {
     Write-Host "`nVERIFICATION FAILED." -ForegroundColor Red
     exit 1
+}
+
+# 5. Run Automated Milestone Regression Tests
+$testScript = Join-Path $PSScriptRoot "run-tests.ps1"
+if (Test-Path $testScript) {
+    & $testScript -BeatSaberDir $BeatSaberDir
+    if ($LASTEXITCODE -ne 0) {
+        Write-Host "`nTESTS FAILED." -ForegroundColor Red
+        exit 1
+    }
 }
 
 Write-Host "`nALL CHECKS PASSED!" -ForegroundColor Green

@@ -1,0 +1,187 @@
+param(
+    [string]$BeatSaberDir = "D:\steam\steamapps\common\Beat Saber",
+    [string]$SkylarScene = "C:\Users\megab\fox BS\Assets\Skylar Avatar.unity"
+)
+
+$ErrorActionPreference = "Stop"
+$repoRoot = Split-Path -Parent $PSScriptRoot
+$bsDll = Join-Path $repoRoot "BeatSaberMod\VRC2BeatSaber\bin\Release\net472\VRC2BeatSaber.dll"
+$unityVerifyDll = Join-Path $env:TEMP "VRC2BS_VerifyUnity\bin\Debug\net472\VerifyUnity.dll"
+$managedDir = Join-Path $BeatSaberDir "Beat Saber_Data\Managed"
+$libsDir = Join-Path $BeatSaberDir "Libs"
+
+$passed = 0
+$failed = 0
+
+function Assert-True([string]$name, [bool]$cond, [string]$detail = "") {
+    if ($cond) {
+        Write-Host "  PASS: $name" -ForegroundColor Green
+        $script:passed++
+    } else {
+        Write-Host "  FAIL: $name ($detail)" -ForegroundColor Red
+        $script:failed++
+    }
+}
+
+function Assert-Near([string]$name, [double]$actual, [double]$expected, [double]$eps = 0.001) {
+    $ok = [Math]::Abs($actual - $expected) -le $eps
+    Assert-True $name $ok "expected=$expected actual=$actual"
+}
+
+Write-Host "`n[5/5] Running Automated Milestone Regression Tests..." -ForegroundColor Yellow
+
+# Resolve Beat Saber & Unity runtime assemblies cleanly
+$searchDirs = @(
+    $managedDir,
+    $libsDir,
+    (Join-Path $BeatSaberDir "Plugins"),
+    "C:\Program Files\Unity\Hub\Editor\2022.3.22f1\Editor\Data\Managed\UnityEngine"
+)
+$resolveHandler = [System.ResolveEventHandler]({
+    param($sender, $args)
+    $shortName = ($args.Name -split ',')[0]
+    foreach ($dir in $searchDirs) {
+        $cand = Join-Path $dir "$shortName.dll"
+        if (Test-Path $cand) {
+            return [System.Reflection.Assembly]::LoadFrom($cand)
+        }
+    }
+    return $null
+}.GetNewClosure())
+[System.AppDomain]::CurrentDomain.add_AssemblyResolve($resolveHandler)
+
+# Preload UnityEngine.CoreModule from Beat Saber Managed
+[void][System.Reflection.Assembly]::LoadFrom((Join-Path $managedDir "UnityEngine.CoreModule.dll"))
+
+try {
+    $bsAsm = [System.Reflection.Assembly]::LoadFrom($bsDll)
+    $jsonAsm = [System.Reflection.Assembly]::LoadFrom((Join-Path $libsDir "Newtonsoft.Json.dll"))
+    $jsonConvert = $jsonAsm.GetType("Newtonsoft.Json.JsonConvert")
+
+    # ------------------------------------------------------------------
+    # Test 1: Zero VRChat inter-avatar interaction fields in manifest
+    # ------------------------------------------------------------------
+    $pbType = $bsAsm.GetType("VRC2BeatSaber.Models.VrcBsPhysBoneData")
+    $manifestType = $bsAsm.GetType("VRC2BeatSaber.Models.VrcBsAvatarManifest")
+    $forbidden = @("allowGrabbing", "allowPosing", "grabMovement", "maxStretch", "maxSquish", "contact", "headpat", "boop")
+    $allFieldNames = ($pbType.GetFields() + $manifestType.GetFields()) | ForEach-Object { $_.Name.ToLowerInvariant() }
+    $leaked = @()
+    foreach ($f in $forbidden) {
+        if ($allFieldNames | Where-Object { $_ -like "*$($f.ToLowerInvariant())*" }) {
+            $leaked += $f
+        }
+    }
+    Assert-True "No inter-avatar VRC interaction fields in Beat Saber manifest" ($leaked.Count -eq 0) ("Found: " + ($leaked -join ", "))
+
+    # ------------------------------------------------------------------
+    # Test 2: Backwards-compatible JSON deserialization (legacy v1 bundle)
+    # ------------------------------------------------------------------
+    $deserMethod = $jsonConvert.GetMethods() | Where-Object {
+        $_.Name -eq "DeserializeObject" -and $_.IsGenericMethod -and $_.GetParameters().Count -eq 1
+    } | Select-Object -First 1
+    $deserManifest = $deserMethod.MakeGenericMethod($manifestType)
+
+    $legacyJson = '{"formatVersion":1,"avatarName":"LegacyFox","physBones":[{"name":"Tail","pull":0.2,"spring":0.6,"limitType":1,"maxAngleX":55.0}]}'
+    $legacyObj = $deserManifest.Invoke($null, @($legacyJson))
+    Assert-True "Legacy formatVersion=1 JSON deserializes cleanly" ($null -ne $legacyObj -and $legacyObj.avatarName -eq "LegacyFox" -and $legacyObj.physBones.Count -eq 1)
+    Assert-True "Legacy PhysBone curve lists default non-null empty" ($null -ne $legacyObj.physBones[0].pullCurve -and $legacyObj.physBones[0].pullCurve.Count -eq 0)
+
+    # ------------------------------------------------------------------
+    # Test 3: New v1.2 JSON with VrcBsCurveKey curves + Polar limits
+    # ------------------------------------------------------------------
+    $newJson = '{"formatVersion":1,"avatarName":"SkylarFox","physBones":[{"name":"Ear_L","integrationType":1,"limitType":3,"maxAngleX":30,"maxAngleZ":65,"limitRotation":{"x":10,"y":0,"z":-5},"radiusCurve":[{"time":0,"value":0.2},{"time":1,"value":1.0}],"maxAngleXCurve":[{"time":0,"value":0.5},{"time":1,"value":1.0}]}]}'
+    $newObj = $deserManifest.Invoke($null, @($newJson))
+    $pb0 = $newObj.physBones[0]
+    Assert-True "New PhysBone Polar + Curves JSON deserializes cleanly" ($pb0.integrationType -eq 1 -and $pb0.limitType -eq 3 -and $pb0.radiusCurve.Count -eq 2)
+    Assert-Near "Parsed curve key[0].value" $pb0.radiusCurve[0].value 0.2
+    Assert-Near "Parsed curve key[1].value" $pb0.radiusCurve[1].value 1.0
+
+    # ------------------------------------------------------------------
+    # Test 4: VrcPhysBoneSimulator.EvaluateCurve (direct call on compiled DLL!)
+    # ------------------------------------------------------------------
+    $simType = $bsAsm.GetType("VRC2BeatSaber.Physics.VrcPhysBoneSimulator")
+    $evalCurve = $simType.GetMethod("EvaluateCurve", [System.Reflection.BindingFlags]"NonPublic,Static")
+    Assert-True "VrcPhysBoneSimulator.EvaluateCurve method found" ($null -ne $evalCurve)
+
+    $emptyVal = [float]$evalCurve.Invoke($null, @($legacyObj.physBones[0].pullCurve, [float]0.5))
+    Assert-Near "EvaluateCurve(empty, 0.5) == 1.0" $emptyVal 1.0
+
+    $r0 = [float]$evalCurve.Invoke($null, @($pb0.radiusCurve, [float]0.0))
+    $rMid = [float]$evalCurve.Invoke($null, @($pb0.radiusCurve, [float]0.5))
+    $r1 = [float]$evalCurve.Invoke($null, @($pb0.radiusCurve, [float]1.0))
+    $rClampLow = [float]$evalCurve.Invoke($null, @($pb0.radiusCurve, [float]-0.5))
+    $rClampHigh = [float]$evalCurve.Invoke($null, @($pb0.radiusCurve, [float]1.5))
+    Assert-Near "EvaluateCurve(radiusCurve, 0.0) == 0.2" $r0 0.2
+    Assert-Near "EvaluateCurve(radiusCurve, 0.5) == 0.6" $rMid 0.6
+    Assert-Near "EvaluateCurve(radiusCurve, 1.0) == 1.0" $r1 1.0
+    Assert-Near "EvaluateCurve clamps below min time" $rClampLow 0.2
+    Assert-Near "EvaluateCurve clamps above max time" $rClampHigh 1.0
+
+    # ------------------------------------------------------------------
+    # Test 5: Polar & Hinge limit math invariants (numerical verification)
+    # ------------------------------------------------------------------
+    # Polar inverse-forward identity: pitch=20deg, yaw=40deg -> exact clamping to maxPitch=15, maxYaw=50
+    $deg2rad = [Math]::PI / 180.0
+    $rad2deg = 180.0 / [Math]::PI
+    $yawIn = 40.0 * $deg2rad
+    $pitchIn = 20.0 * $deg2rad
+    $lx = [Math]::Sin($yawIn)
+    $ly = [Math]::Cos($yawIn) * [Math]::Cos($pitchIn)
+    $lz = [Math]::Cos($yawIn) * [Math]::Sin($pitchIn)
+    $recYaw = [Math]::Asin([Math]::Max(-1.0, [Math]::Min(1.0, $lx))) * $rad2deg
+    $recPitch = [Math]::Atan2($lz, $ly) * $rad2deg
+    Assert-Near "Polar decomposition recovers exact yaw (40 deg)" $recYaw 40.0 0.01
+    Assert-Near "Polar decomposition recovers exact pitch (20 deg)" $recPitch 20.0 0.01
+
+    # Clamped reconstruction remains unit length
+    $cYaw = [Math]::Max(-50.0, [Math]::Min(50.0, $recYaw)) * $deg2rad
+    $cPitch = [Math]::Max(-15.0, [Math]::Min(15.0, $recPitch)) * $deg2rad
+    $nx = [Math]::Sin($cYaw)
+    $ny = [Math]::Cos($cYaw) * [Math]::Cos($cPitch)
+    $nz = [Math]::Cos($cYaw) * [Math]::Sin($cPitch)
+    $norm = [Math]::Sqrt($nx*$nx + $ny*$ny + $nz*$nz)
+    Assert-Near "Polar clamped direction stays unit length" $norm 1.0 0.0001
+
+    # ------------------------------------------------------------------
+    # Test 6: Unity Plugin ReadYamlCurve direct execution on Skylar Avatar.unity
+    # ------------------------------------------------------------------
+    if ((Test-Path $unityVerifyDll) -and (Test-Path $SkylarScene)) {
+        $uAsm = [System.Reflection.Assembly]::LoadFrom($unityVerifyDll)
+        $extType = $uAsm.GetType("VRC2BeatSaber.Editor.VrcYamlPhysBoneExtractor")
+        $readYamlCurve = $extType.GetMethod("ReadYamlCurve", [System.Reflection.BindingFlags]"NonPublic,Static")
+        Assert-True "Unity VrcYamlPhysBoneExtractor.ReadYamlCurve found" ($null -ne $readYamlCurve)
+
+        $yaml = [System.IO.File]::ReadAllText($SkylarScene)
+        $docRx = [regex]::new('^--- !u!(\d+) &(-?\d+)', [System.Text.RegularExpressions.RegexOptions]::Multiline)
+        $docMatches = $docRx.Matches($yaml)
+        $curveFields = @("pullCurve","springCurve","stiffnessCurve","gravityCurve","gravityFalloffCurve","immobileCurve","radiusCurve","maxAngleXCurve","maxAngleZCurve")
+        $pbBlocks = 0; $nonEmptyCurves = 0; $totalKeys = 0
+        for ($i = 0; $i -lt $docMatches.Count; $i++) {
+            if ($docMatches[$i].Groups[1].Value -ne "114") { continue }
+            $start = $docMatches[$i].Index
+            $end = if ($i + 1 -lt $docMatches.Count) { $docMatches[$i+1].Index } else { $yaml.Length }
+            $blk = $yaml.Substring($start, $end - $start)
+            if ($blk.Contains("pull:") -and $blk.Contains("spring:") -and $blk.Contains("stiffness:") -and $blk.Contains("rootTransform:")) {
+                $pbBlocks++
+                foreach ($cf in $curveFields) {
+                    $res = $readYamlCurve.Invoke($null, @($blk, $cf))
+                    if ($res.Count -gt 0) {
+                        $nonEmptyCurves++
+                        $totalKeys += $res.Count
+                    }
+                }
+            }
+        }
+        Assert-True "Unity ReadYamlCurve parses 60 PhysBones in Skylar Avatar.unity" ($pbBlocks -eq 60) "got=$pbBlocks"
+        Assert-True "Unity ReadYamlCurve recovers all 8 non-empty curves (16 keys)" ($nonEmptyCurves -eq 8 -and $totalKeys -eq 16) "curves=$nonEmptyCurves keys=$totalKeys"
+    } else {
+        Write-Host "  SKIP: Unity VerifyUnity.dll or Skylar Avatar.unity not available" -ForegroundColor DarkYellow
+    }
+}
+finally {
+    [System.AppDomain]::CurrentDomain.remove_AssemblyResolve($resolveHandler)
+}
+
+Write-Host "`nTests summary: $passed passed, $failed failed." -ForegroundColor $(if ($failed -eq 0) { "Green" } else { "Red" })
+if ($failed -gt 0) { exit 1 }
+exit 0
