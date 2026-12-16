@@ -47,6 +47,7 @@
         <slider-setting text="Décalage Sol (m)" value="FloorOffset" min="-0.30" max="0.30" increment="0.01" apply-on-change="true" />
         <slider-setting text="Décalage Corps Avant / Arrière (m)" value="HeadZOffset" min="-0.20" max="0.15" increment="0.01" apply-on-change="true" />
         <toggle-setting text="Animation de marche des jambes" value="EnableWalkAnimation" apply-on-change="true" />
+        <toggle-setting text="Adaptation auto longueur des bras (mains collées aux sabres)" value="EnableDynamicArmStretch" apply-on-change="true" />
         <toggle-setting text="Aligner la paume sur la poignée du sabre" value="AlignPalmToSaber" apply-on-change="true" />
         <toggle-setting text="Fermer les mains sur les sabres" value="CloseHandsOnSabers" apply-on-change="true" />
         <slider-setting text="Fermeture des doigts" value="FingerGripStrength" min="0" max="1.25" increment="0.05" apply-on-change="true" />
@@ -99,6 +100,10 @@
         <dropdown-list-setting text="Qualité Avatar &amp; Miroir" value="AvatarQuality" choices="QualityPresets" apply-on-change="true" />
         <toggle-setting text="AudioLink (réactif à la musique des maps)" value="EnableAudioLink" apply-on-change="true" />
         <slider-setting text="Intensité AudioLink" value="AudioLinkIntensity" min="0" max="2.5" increment="0.1" apply-on-change="true" />
+        <horizontal spacing="2" pad-top="1" pad-bottom="1" pref-height="9">
+          <button text="~AudioLinkTestButtonText" on-click="ToggleAudioLinkTest" pref-width="40" pref-height="8" />
+          <text text="~AudioLinkLiveMeter" font-size="2.9" align="MidlineLeft" color="#93C5FD" />
+        </horizontal>
 
         <toggle-setting text="Visible dans le casque VR" value="VisibleInVR" apply-on-change="true" />
         <toggle-setting text="Visible en 1ère personne (corps VR + PC)" value="VisibleInFirstPerson" apply-on-change="true" />

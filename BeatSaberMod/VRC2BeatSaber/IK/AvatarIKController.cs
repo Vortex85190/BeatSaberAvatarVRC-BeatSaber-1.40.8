@@ -975,6 +975,8 @@ namespace VRC2BeatSaber.IK
             float armScale = cfg != null ? Mathf.Clamp(cfg.ArmScaleMultiplier, 0.7f, 1.4f) : 1.0f;
             if (_leftUpperArm != null) _leftUpperArm.localScale = Vector3.one * armScale;
             if (_rightUpperArm != null) _rightUpperArm.localScale = Vector3.one * armScale;
+            if (_leftHand != null) _leftHand.localScale = Vector3.one;
+            if (_rightHand != null) _rightHand.localScale = Vector3.one;
 
             Vector3 extraHandL = new Vector3(
                 cfg != null ? -cfg.HandSideOffset : 0f,
@@ -988,9 +990,8 @@ namespace VRC2BeatSaber.IK
             // Beat Saber Saber handle geometry: controller/saber pivot (handlePos) is at the EMITTER (z = 0),
             // and the visual red/blue handle cylinder extends backward along the TRUE SABER AXIS (leftRot/rightRot)
             // to z = -0.15m (center at z = -0.068m).
-            // IMPORTANT: compute handleCenter along leftRot/rightRot (NEVER leftTargetRot!) so user HandPitch/Roll
-            // pivots the fist cleanly AROUND the saber handle without ever pushing the handle out of the palm!
             bool alignPalm = handsTracked && (cfg == null || cfg.AlignPalmToSaber);
+            bool dynamicStretch = handsTracked && (cfg == null || cfg.EnableDynamicArmStretch);
             float handRoll = cfg != null ? cfg.HandRollOffset : 0f;
             float handPitch = cfg != null ? cfg.HandPitchOffset : 0f;
 
@@ -1009,6 +1010,14 @@ namespace VRC2BeatSaber.IK
             Vector3 rightTargetPos = alignPalm
                 ? rightHandleCenter - desiredRightHandRot * (_rightPalmCenterLocal * (scale * armScale))
                 : rightHandleCenter;
+
+            // Live dynamic arm reach adaptation: subtle shoulder protraction + smooth arm length extension
+            // (with inverse hand scale so hands keep normal proportions and NEVER detach from the sabers!)
+            if (dynamicStretch)
+            {
+                ApplyDynamicArmReach(_leftShoulder, _leftUpperArm, _leftLowerArm, _leftHand, leftTargetPos, armScale);
+                ApplyDynamicArmReach(_rightShoulder, _rightUpperArm, _rightLowerArm, _rightHand, rightTargetPos, armScale);
+            }
 
             Vector3 leftElbowPole = rootPos + bodyYawRot * new Vector3(-0.65f * scale, 0.85f * scale, -0.55f * scale);
             Vector3 rightElbowPole = rootPos + bodyYawRot * new Vector3(0.65f * scale, 0.85f * scale, -0.55f * scale);
@@ -1326,9 +1335,8 @@ namespace VRC2BeatSaber.IK
             thumbSideUp = thumbSideUp.sqrMagnitude > 0.0001f ? thumbSideUp.normalized : transform.forward;
 
             // 3. Rig-agnostic sword / Beat Saber grip basis (Media 2 & Media 3 grip!):
-            //    When gripping a cylindrical saber handle, the saber runs from pinky (-Z) to thumb/index (+Z)
-            //    angled ~78° from wrist->knuckles toward thumbSideUp (full natural sword grip matching user's tuned wrist angle!),
-            //    while the 4 curled fingers wrap tightly around the cylinder and palms face inward (+X left, -X right)!
+            //    Includes exact +90° (Left) / -90° (Right) wrist roll around saber +Z so the back of the glove
+            //    faces outward-left/right and curled fingers wrap cleanly around the saber handle!
             const float gripRad = 78f * Mathf.Deg2Rad;
             float cosG = Mathf.Cos(gripRad);
             float sinG = Mathf.Sin(gripRad);
@@ -1336,7 +1344,8 @@ namespace VRC2BeatSaber.IK
             Vector3 saberUpOnHand = (-fingerDir * sinG + thumbSideUp * cosG).normalized;
 
             Quaternion tposeSaberRot = Quaternion.LookRotation(saberBladeOnHand, saberUpOnHand);
-            handRestOffset = Quaternion.Inverse(tposeSaberRot) * hand.rotation;
+            Quaternion wristRollAlign = Quaternion.Euler(0f, 0f, isLeft ? 90f : -90f);
+            handRestOffset = wristRollAlign * Quaternion.Inverse(tposeSaberRot) * hand.rotation;
 
             // 4. Measure exact wrist-to-palm-hollow vector in hand-local space so the closed fist
             //    locks dead-center onto the Beat Saber handle cylinder at any rotation & scale!
@@ -1420,6 +1429,55 @@ namespace VRC2BeatSaber.IK
         {
             if (t != null && _restLocalRots.TryGetValue(t, out Quaternion r))
                 t.localRotation = r;
+        }
+
+        /// <summary>
+        /// Dynamically adapts shoulder protraction and arm reach length in real time so hands NEVER
+        /// detach from the Beat Saber sabers when stretching straight forward or wide out, while
+        /// inversely scaling the hand bone so paw/glove proportions stay natural.
+        /// </summary>
+        private static void ApplyDynamicArmReach(
+            Transform shoulder,
+            Transform upperArm,
+            Transform lowerArm,
+            Transform hand,
+            Vector3 targetPos,
+            float baseArmScale)
+        {
+            if (upperArm == null || lowerArm == null || hand == null) return;
+
+            float abLen = Vector3.Distance(upperArm.position, lowerArm.position);
+            float bcLen = Vector3.Distance(lowerArm.position, hand.position);
+            float armLen = abLen + bcLen;
+            if (armLen < 0.05f) return;
+
+            // 1. Subtle natural shoulder protraction (up to 14°) when reaching beyond ~88% of arm length
+            if (shoulder != null)
+            {
+                float distBefore = Vector3.Distance(upperArm.position, targetPos);
+                if (distBefore > armLen * 0.88f)
+                {
+                    Vector3 curShDir = (upperArm.position - shoulder.position);
+                    Vector3 toTarget = (targetPos - shoulder.position);
+                    if (curShDir.sqrMagnitude > 0.0001f && toTarget.sqrMagnitude > 0.0001f)
+                    {
+                        float pullRatio = Mathf.Clamp01((distBefore - armLen * 0.88f) / (armLen * 0.35f));
+                        Quaternion fullDelta = Quaternion.FromToRotation(curShDir.normalized, toTarget.normalized);
+                        shoulder.rotation = Quaternion.RotateTowards(Quaternion.identity, fullDelta, pullRatio * 14f) * shoulder.rotation;
+                    }
+                }
+            }
+
+            // 2. Smoothly stretch arm length if the saber target still exceeds 98.5% of arm reach
+            float neededDist = Vector3.Distance(upperArm.position, targetPos);
+            float maxNaturalReach = armLen * 0.985f;
+            if (neededDist > maxNaturalReach)
+            {
+                float stretch = Mathf.Clamp(neededDist / maxNaturalReach, 1.0f, 1.45f);
+                upperArm.localScale = Vector3.one * (baseArmScale * stretch);
+                // Keep hand size natural (prevent giant gloves when arm stretches!)
+                hand.localScale = Vector3.one / stretch;
+            }
         }
 
         private static void SolveTwoBoneIK(

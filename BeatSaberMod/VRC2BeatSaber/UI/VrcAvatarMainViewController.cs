@@ -76,6 +76,7 @@ namespace VRC2BeatSaber.UI
                 NotifyPropertyChanged(nameof(CalibrationLiveText));
                 NotifyPropertyChanged(nameof(CalibrationFeedback));
                 NotifyPropertyChanged(nameof(LipSyncStatus));
+                NotifyPropertyChanged(nameof(AudioLinkLiveMeter));
             }
         }
 
@@ -147,6 +148,7 @@ namespace VRC2BeatSaber.UI
             NotifyPropertyChanged(nameof(AlignPalmToSaber));
             NotifyPropertyChanged(nameof(CloseHandsOnSabers));
             NotifyPropertyChanged(nameof(FingerGripStrength));
+            NotifyPropertyChanged(nameof(EnableDynamicArmStretch));
             NotifyPropertyChanged(nameof(EnableWalkAnimation));
             NotifyPropertyChanged(nameof(EnableTailFloorCollider));
             NotifyPropertyChanged(nameof(TailPitchOffset));
@@ -158,6 +160,8 @@ namespace VRC2BeatSaber.UI
             NotifyPropertyChanged(nameof(AvatarQuality));
             NotifyPropertyChanged(nameof(EnableAudioLink));
             NotifyPropertyChanged(nameof(AudioLinkIntensity));
+            NotifyPropertyChanged(nameof(AudioLinkTestButtonText));
+            NotifyPropertyChanged(nameof(AudioLinkLiveMeter));
             NotifyPropertyChanged(nameof(CalibrationLiveText));
             NotifyPropertyChanged(nameof(CalibrationFeedback));
             NotifyPropertyChanged(nameof(ShowMenuMirrorPreview));
@@ -215,6 +219,18 @@ namespace VRC2BeatSaber.UI
             cfg.TailWagVertical = 4f;
             cfg.Changed();
             RefreshAllBindings();
+        }
+
+        [UIAction("ToggleAudioLinkTest")]
+        public void ToggleAudioLinkTest()
+        {
+            var al = _manager?.CurrentAvatar?.AudioLink;
+            if (al != null)
+            {
+                al.DemoTestActive = !al.DemoTestActive;
+            }
+            NotifyPropertyChanged(nameof(AudioLinkTestButtonText));
+            NotifyPropertyChanged(nameof(AudioLinkLiveMeter));
         }
 
         [UIAction("RefreshMics")]
@@ -281,6 +297,31 @@ namespace VRC2BeatSaber.UI
             {
                 var ik = _manager?.CurrentAvatar?.IKController;
                 return ik != null ? ik.CalibrationStatusMessage : _calibrationFeedback;
+            }
+        }
+
+        [UIValue("AudioLinkTestButtonText")]
+        public string AudioLinkTestButtonText
+        {
+            get
+            {
+                var al = _manager?.CurrentAvatar?.AudioLink;
+                return (al != null && al.DemoTestActive) ? "Arrêter Test AudioLink" : "Test AudioLink (Menu)";
+            }
+        }
+
+        [UIValue("AudioLinkLiveMeter")]
+        public string AudioLinkLiveMeter
+        {
+            get
+            {
+                var al = _manager?.CurrentAvatar?.AudioLink;
+                if (al == null) return "Aucun avatar chargé";
+                int b = Mathf.RoundToInt(Mathf.Clamp01(al.Bass) * 5f);
+                int m = Mathf.RoundToInt(Mathf.Clamp01(al.HighMid) * 5f);
+                int t = Mathf.RoundToInt(Mathf.Clamp01(al.Treble) * 5f);
+                string mode = al.DemoTestActive ? "DEMO" : $"{al.ReactiveMaterialCount}m";
+                return $"{mode} B[{new string('|', b)}{new string('.', 5 - b)}] M[{new string('|', m)}{new string('.', 5 - m)}] A[{new string('|', t)}{new string('.', 5 - t)}]";
             }
         }
 
@@ -425,6 +466,13 @@ namespace VRC2BeatSaber.UI
         {
             get => PluginConfig.Instance.FingerGripStrength;
             set { PluginConfig.Instance.FingerGripStrength = value; PluginConfig.Instance.Changed(); }
+        }
+
+        [UIValue("EnableDynamicArmStretch")]
+        public bool EnableDynamicArmStretch
+        {
+            get => PluginConfig.Instance.EnableDynamicArmStretch;
+            set { PluginConfig.Instance.EnableDynamicArmStretch = value; PluginConfig.Instance.Changed(); }
         }
 
         [UIValue("EnableWalkAnimation")]
