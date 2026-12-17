@@ -299,7 +299,9 @@ namespace VRC2BeatSaber.Avatar
 
             if (_menuPlayer != null)
             {
-                head = TryReadTransform(_menuPlayer, "headPos") ?? Camera.main?.transform;
+                head = TryReadTransform(_menuPlayer, "headTransform")
+                    ?? TryReadTransform(_menuPlayer, "headPos")
+                    ?? Camera.main?.transform;
                 left = TryReadControllerTransform(_menuPlayer, "leftController");
                 right = TryReadControllerTransform(_menuPlayer, "rightController");
             }

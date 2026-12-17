@@ -478,35 +478,65 @@ namespace VRC2BeatSaber.Avatar
 
             if (!needsRepair) return;
 
-            // Optional reflection call into AssetBundleLoadingTools.Utilities.ShaderRepair if installed
-            try
+            // Built-in pipeline (Beat Saber 1.40.8): try AssetBundleLoadingTools first
+            if (!isSrp)
             {
-                Type repairType = Type.GetType("AssetBundleLoadingTools.Utilities.ShaderRepair, AssetBundleLoadingTools");
-                MethodInfo fixMethod = repairType?.GetMethod("FixShadersOnGameObject", BindingFlags.Public | BindingFlags.Static);
-                if (fixMethod != null)
+                try
                 {
-                    _log.Info("Réparation automatique des shaders via AssetBundleLoadingTools...");
-                    fixMethod.Invoke(null, new object[] { root });
-                    if (!isSrp) return;
+                    Type repairType = Type.GetType("AssetBundleLoadingTools.Utilities.ShaderRepair, AssetBundleLoadingTools");
+                    MethodInfo fixMethod = repairType?.GetMethod("FixShadersOnGameObject", BindingFlags.Public | BindingFlags.Static);
+                    if (fixMethod != null)
+                    {
+                        _log.Info("Réparation automatique des shaders via AssetBundleLoadingTools...");
+                        fixMethod.Invoke(null, new object[] { root });
+                        return;
+                    }
+                }
+                catch (Exception ex)
+                {
+                    _log.Warn($"ShaderRepair indisponible : {ex.Message}");
                 }
             }
-            catch (Exception ex)
+
+            // Locate guaranteed-valid shaders (checking both Shader.Find AND loaded Addressables via FindObjectsOfTypeAll!)
+            Shader[] loadedShaders = isSrp ? Resources.FindObjectsOfTypeAll<Shader>() : null;
+
+            Shader opaqueShader = isSrp
+                ? (FindShaderByName(loadedShaders, "Universal Render Pipeline/Simple Lit")
+                    ?? FindShaderByName(loadedShaders, "Universal Render Pipeline/Lit")
+                    ?? FindShaderByName(loadedShaders, "Universal Render Pipeline/Unlit")
+                    ?? FindShaderByName(loadedShaders, "Unlit/Texture")
+                    ?? FindShaderByName(loadedShaders, "Sprites/Default"))
+                : (Shader.Find("Custom/Glowing") ?? Shader.Find("Standard") ?? Shader.Find("Mobile/Diffuse") ?? Shader.Find("Unlit/Texture"));
+
+            Shader cutoutShader = isSrp
+                ? (FindShaderByName(loadedShaders, "Universal Render Pipeline/Simple Lit")
+                    ?? FindShaderByName(loadedShaders, "Universal Render Pipeline/Lit")
+                    ?? FindShaderByName(loadedShaders, "Unlit/Transparent Cutout")
+                    ?? opaqueShader)
+                : opaqueShader;
+
+            Shader transparentShader = isSrp
+                ? (FindShaderByName(loadedShaders, "Universal Render Pipeline/Simple Lit")
+                    ?? FindShaderByName(loadedShaders, "Universal Render Pipeline/Lit")
+                    ?? FindShaderByName(loadedShaders, "Unlit/Transparent")
+                    ?? FindShaderByName(loadedShaders, "Sprites/Default")
+                    ?? opaqueShader)
+                : opaqueShader;
+
+            Shader colorOnlyShader = isSrp
+                ? (FindShaderByName(loadedShaders, "Universal Render Pipeline/Unlit")
+                    ?? FindShaderByName(loadedShaders, "Unlit/Color")
+                    ?? opaqueShader)
+                : opaqueShader;
+
+            if (opaqueShader == null)
             {
-                _log.Warn($"ShaderRepair indisponible : {ex.Message}");
+                _log.Error("Aucun shader de secours disponible pour réparer les matériaux de l'avatar !");
+                return;
             }
 
-            // Ultimate fallback shader (URP-aware on Beat Saber 1.47+ / Unity 6, Built-in on 1.40.8)
-            Shader fallback = isSrp
-                ? (Shader.Find("Universal Render Pipeline/Simple Lit")
-                    ?? Shader.Find("Universal Render Pipeline/Lit")
-                    ?? Shader.Find("Universal Render Pipeline/Unlit")
-                    ?? Shader.Find("Custom/Glowing")
-                    ?? Shader.Find("Standard"))
-                : (Shader.Find("Custom/Glowing") ?? Shader.Find("Standard") ?? Shader.Find("Mobile/Diffuse"));
-            if (fallback == null) return;
-
-            bool fallbackIsUrp = fallback.name.StartsWith("Universal Render Pipeline/", StringComparison.OrdinalIgnoreCase);
-
+            int migratedCount = 0;
             foreach (var r in root.GetComponentsInChildren<Renderer>(true))
             {
                 foreach (var m in r.materials)
@@ -527,9 +557,27 @@ namespace VRC2BeatSaber.Avatar
                     float cutoff = m.HasProperty("_Cutoff") ? m.GetFloat("_Cutoff") : 0.5f;
                     float cull = m.HasProperty("_Cull") ? m.GetFloat("_Cull") : 2f;
 
-                    m.shader = fallback;
+                    Shader targetShader = isTransparent
+                        ? transparentShader
+                        : (isCutout ? cutoutShader : (mainTex != null ? opaqueShader : colorOnlyShader));
+                    if (targetShader == null) targetShader = opaqueShader;
 
-                    if (fallbackIsUrp)
+                    m.shader = targetShader;
+                    migratedCount++;
+
+                    bool targetIsUrpLit = targetShader.name.StartsWith("Universal Render Pipeline/", StringComparison.OrdinalIgnoreCase);
+
+                    // Always preserve _MainTex / _Color (used by Unlit/Texture, Unlit/Transparent, Sprites/Default, etc.)
+                    if (mainTex != null && m.HasProperty("_MainTex"))
+                    {
+                        m.SetTexture("_MainTex", mainTex);
+                        m.SetTextureScale("_MainTex", mainScale);
+                        m.SetTextureOffset("_MainTex", mainOffset);
+                    }
+                    if (m.HasProperty("_Color")) m.SetColor("_Color", baseColor);
+                    if (isCutout && m.HasProperty("_Cutoff")) m.SetFloat("_Cutoff", cutoff);
+
+                    if (targetIsUrpLit)
                     {
                         if (mainTex != null && m.HasProperty("_BaseMap"))
                         {
@@ -538,7 +586,6 @@ namespace VRC2BeatSaber.Avatar
                             m.SetTextureOffset("_BaseMap", mainOffset);
                         }
                         if (m.HasProperty("_BaseColor")) m.SetColor("_BaseColor", baseColor);
-                        if (m.HasProperty("_Color")) m.SetColor("_Color", baseColor);
                         if (bumpMap != null && m.HasProperty("_BumpMap"))
                         {
                             m.SetTexture("_BumpMap", bumpMap);
@@ -574,6 +621,27 @@ namespace VRC2BeatSaber.Avatar
                     }
                 }
             }
+
+            if (migratedCount > 0)
+            {
+                _log.Info($"Migration shaders {(isSrp ? "URP" : "Built-in")} : {migratedCount} matériau(x) converti(s) (opaque={opaqueShader.name}, cutout={cutoutShader?.name}, transparent={transparentShader?.name}).");
+            }
+        }
+
+        private static Shader FindShaderByName(Shader[] loadedShaders, string name)
+        {
+            Shader s = Shader.Find(name);
+            if (s != null && s.isSupported) return s;
+            if (loadedShaders != null)
+            {
+                for (int i = 0; i < loadedShaders.Length; i++)
+                {
+                    var cand = loadedShaders[i];
+                    if (cand != null && cand.isSupported && string.Equals(cand.name, name, StringComparison.OrdinalIgnoreCase))
+                        return cand;
+                }
+            }
+            return null;
         }
 
         private static bool NeedsShaderRepair(Material m, bool isSrp)
