@@ -155,7 +155,7 @@ namespace VRC2BeatSaber.Avatar
                 UnityEngine.Object.DontDestroyOnLoad(instance);
 
                 // 3. Validate shaders & apply low-GPU VR renderer optimizations
-                VerifyAndRepairShaders(instance);
+                VerifyAndRepairShaders(instance, _log);
                 OptimizeAvatarRenderersForVR(instance);
 
                 // 3b. Runtime safety-net: merge any unmerged clothing/accessory armatures (e.g. Ultra_Armature
@@ -458,8 +458,9 @@ namespace VRC2BeatSaber.Avatar
             }
         }
 
-        private void VerifyAndRepairShaders(GameObject root)
+        internal static void VerifyAndRepairShaders(GameObject root, Logger log = null)
         {
+            if (root == null) return;
             bool isSrp = GraphicsSettings.currentRenderPipeline != null;
             bool needsRepair = false;
             foreach (var r in root.GetComponentsInChildren<Renderer>(true))
@@ -487,14 +488,14 @@ namespace VRC2BeatSaber.Avatar
                     MethodInfo fixMethod = repairType?.GetMethod("FixShadersOnGameObject", BindingFlags.Public | BindingFlags.Static);
                     if (fixMethod != null)
                     {
-                        _log.Info("Réparation automatique des shaders via AssetBundleLoadingTools...");
+                        log?.Info("Réparation automatique des shaders via AssetBundleLoadingTools...");
                         fixMethod.Invoke(null, new object[] { root });
                         return;
                     }
                 }
                 catch (Exception ex)
                 {
-                    _log.Warn($"ShaderRepair indisponible : {ex.Message}");
+                    log?.Warn($"ShaderRepair indisponible : {ex.Message}");
                 }
             }
 
@@ -532,10 +533,11 @@ namespace VRC2BeatSaber.Avatar
 
             if (opaqueShader == null)
             {
-                _log.Error("Aucun shader de secours disponible pour réparer les matériaux de l'avatar !");
+                log?.Error("Aucun shader de secours disponible pour réparer les matériaux de l'avatar !");
                 return;
             }
 
+            float brightness = Mathf.Clamp(Configuration.PluginConfig.Instance?.AvatarBrightness ?? 1.0f, 0.25f, 2.0f);
             int migratedCount = 0;
             foreach (var r in root.GetComponentsInChildren<Renderer>(true))
             {
@@ -550,8 +552,6 @@ namespace VRC2BeatSaber.Avatar
                     Color baseColor = m.HasProperty("_Color") ? m.GetColor("_Color") : Color.white;
                     Texture bumpMap = m.HasProperty("_BumpMap") ? m.GetTexture("_BumpMap") : null;
                     float bumpScale = m.HasProperty("_BumpScale") ? m.GetFloat("_BumpScale") : 1f;
-                    Texture emisMap = m.HasProperty("_EmissionMap") ? m.GetTexture("_EmissionMap") : null;
-                    Color emisColor = m.HasProperty("_EmissionColor") ? m.GetColor("_EmissionColor") : Color.black;
                     bool isTransparent = origShaderName.IndexOf("Transparent", StringComparison.OrdinalIgnoreCase) >= 0 || m.renderQueue >= 3000;
                     bool isCutout = m.HasProperty("_AlphaCutout") && m.GetFloat("_AlphaCutout") > 0.5f;
                     float cutoff = m.HasProperty("_Cutoff") ? m.GetFloat("_Cutoff") : 0.5f;
@@ -567,7 +567,7 @@ namespace VRC2BeatSaber.Avatar
 
                     bool targetIsUrpLit = targetShader.name.StartsWith("Universal Render Pipeline/", StringComparison.OrdinalIgnoreCase);
 
-                    // Always preserve _MainTex / _Color (used by Unlit/Texture, Unlit/Transparent, Sprites/Default, etc.)
+                    // Always preserve _MainTex / _Color
                     if (mainTex != null && m.HasProperty("_MainTex"))
                     {
                         m.SetTexture("_MainTex", mainTex);
@@ -586,16 +586,30 @@ namespace VRC2BeatSaber.Avatar
                             m.SetTextureOffset("_BaseMap", mainOffset);
                         }
                         if (m.HasProperty("_BaseColor")) m.SetColor("_BaseColor", baseColor);
+                        if (m.HasProperty("_Smoothness")) m.SetFloat("_Smoothness", 0.08f);
+                        if (m.HasProperty("_Metallic")) m.SetFloat("_Metallic", 0.0f);
                         if (bumpMap != null && m.HasProperty("_BumpMap"))
                         {
                             m.SetTexture("_BumpMap", bumpMap);
                             if (m.HasProperty("_BumpScale")) m.SetFloat("_BumpScale", bumpScale);
                             m.EnableKeyword("_NORMALMAP");
                         }
-                        if (emisMap != null || emisColor.maxColorComponent > 0.001f)
+                        // Beat Saber 1.47+ scenes have minimal Unity directional lights -> self-illuminate URP Lit
+                        // using _BaseMap as _EmissionMap so the avatar matches VRChat Toon brightness!
+                        if (m.HasProperty("_EmissionMap") && mainTex != null)
                         {
-                            if (emisMap != null && m.HasProperty("_EmissionMap")) m.SetTexture("_EmissionMap", emisMap);
-                            if (m.HasProperty("_EmissionColor")) m.SetColor("_EmissionColor", emisColor);
+                            m.SetTexture("_EmissionMap", mainTex);
+                            m.SetTextureScale("_EmissionMap", mainScale);
+                            m.SetTextureOffset("_EmissionMap", mainOffset);
+                        }
+                        if (m.HasProperty("_EmissionColor"))
+                        {
+                            Color selfLit = new Color(
+                                baseColor.r * 0.90f * brightness,
+                                baseColor.g * 0.90f * brightness,
+                                baseColor.b * 0.90f * brightness,
+                                1f);
+                            m.SetColor("_EmissionColor", selfLit);
                             m.EnableKeyword("_EMISSION");
                         }
                         if (m.HasProperty("_Cull")) m.SetFloat("_Cull", cull);
@@ -624,7 +638,7 @@ namespace VRC2BeatSaber.Avatar
 
             if (migratedCount > 0)
             {
-                _log.Info($"Migration shaders {(isSrp ? "URP" : "Built-in")} : {migratedCount} matériau(x) converti(s) (opaque={opaqueShader.name}, cutout={cutoutShader?.name}, transparent={transparentShader?.name}).");
+                log?.Info($"Migration shaders {(isSrp ? "URP" : "Built-in")} : {migratedCount} matériau(x) converti(s) (opaque={opaqueShader.name}, cutout={cutoutShader?.name}, transparent={transparentShader?.name}, brightness={brightness:F2}).");
             }
         }
 

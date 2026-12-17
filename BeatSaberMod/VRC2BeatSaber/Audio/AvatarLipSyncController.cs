@@ -166,8 +166,22 @@ namespace VRC2BeatSaber.Audio
             try
             {
                 _activeDevice = chosen;
-                _micClip = Microphone.Start(_activeDevice, true, 1, SampleRate);
+                Microphone.GetDeviceCaps(_activeDevice, out int minFreq, out int maxFreq);
+                int freq = SampleRate;
+                if (minFreq == 0 && maxFreq == 0) freq = 44100;
+                else
+                {
+                    if (minFreq > 0 && freq < minFreq) freq = minFreq;
+                    if (maxFreq > 0 && freq > maxFreq) freq = maxFreq;
+                }
+                _micClip = Microphone.Start(_activeDevice, true, 1, freq);
+                if (_micClip == null && freq != 44100)
+                {
+                    freq = 44100;
+                    _micClip = Microphone.Start(_activeDevice, true, 1, freq);
+                }
                 _micRunning = _micClip != null;
+                Plugin.Log?.Info($"LipSync: micro '{_activeDevice}' @ {freq}Hz (actif={_micRunning}, Visemes={HasVisemes}, Jaw={_jawBone != null})");
             }
             catch (Exception ex)
             {

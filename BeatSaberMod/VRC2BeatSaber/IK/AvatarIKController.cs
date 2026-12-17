@@ -435,14 +435,24 @@ namespace VRC2BeatSaber.IK
             var cfg = PluginConfig.Instance;
             if (cfg == null) return;
 
+            float brightness = Mathf.Clamp(cfg.AvatarBrightness, 0.25f, 2.0f);
+            float bloom = Mathf.Clamp01(cfg.AvatarBloom);
+
             for (int i = 0; i < _allMaterials.Count; i++)
             {
                 var mat = _allMaterials[i];
                 if (mat == null) continue;
                 if (mat.HasProperty(BrightnessId))
-                    mat.SetFloat(BrightnessId, Mathf.Clamp(cfg.AvatarBrightness, 0.25f, 2.0f));
+                    mat.SetFloat(BrightnessId, brightness);
+                else if (mat.shader != null && mat.shader.name.StartsWith("Universal Render Pipeline/", StringComparison.OrdinalIgnoreCase) && mat.HasProperty("_EmissionColor"))
+                {
+                    Color baseCol = mat.HasProperty("_BaseColor") ? mat.GetColor("_BaseColor") : Color.white;
+                    float mul = 0.90f * brightness * (1f + bloom * 0.45f);
+                    mat.SetColor("_EmissionColor", new Color(baseCol.r * mul, baseCol.g * mul, baseCol.b * mul, 1f));
+                    mat.EnableKeyword("_EMISSION");
+                }
                 if (mat.HasProperty(BloomAlphaId))
-                    mat.SetFloat(BloomAlphaId, Mathf.Clamp01(cfg.AvatarBloom));
+                    mat.SetFloat(BloomAlphaId, bloom);
             }
         }
 
