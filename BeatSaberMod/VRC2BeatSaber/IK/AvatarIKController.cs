@@ -102,6 +102,7 @@ namespace VRC2BeatSaber.IK
         private readonly List<bool> _fpHiddenRenderersSavedEnabled = new List<bool>();
         private readonly List<Renderer> _allRenderers = new List<Renderer>();
         private readonly List<Material> _allMaterials = new List<Material>();
+        private readonly List<Color> _materialBaseColors = new List<Color>();
         private readonly Dictionary<int, byte> _cameraKindCache = new Dictionary<int, byte>(); // 0=unknown, 1=mirror, 2=namedFP
         private bool _renderersVisible = true;
         private bool _headHiddenForCamera;
@@ -443,13 +444,25 @@ namespace VRC2BeatSaber.IK
                 var mat = _allMaterials[i];
                 if (mat == null) continue;
                 if (mat.HasProperty(BrightnessId))
-                    mat.SetFloat(BrightnessId, brightness);
-                else if (mat.shader != null && mat.shader.name.StartsWith("Universal Render Pipeline/", StringComparison.OrdinalIgnoreCase) && mat.HasProperty("_EmissionColor"))
                 {
-                    Color baseCol = mat.HasProperty("_BaseColor") ? mat.GetColor("_BaseColor") : Color.white;
-                    float mul = 0.90f * brightness * (1f + bloom * 0.45f);
-                    mat.SetColor("_EmissionColor", new Color(baseCol.r * mul, baseCol.g * mul, baseCol.b * mul, 1f));
-                    mat.EnableKeyword("_EMISSION");
+                    mat.SetFloat(BrightnessId, brightness);
+                }
+                else if (mat.shader != null && i < _materialBaseColors.Count)
+                {
+                    string sn = mat.shader.name ?? string.Empty;
+                    if (sn.Equals("Universal Render Pipeline/Unlit", StringComparison.OrdinalIgnoreCase)
+                        || sn.Equals("Unlit/Color", StringComparison.OrdinalIgnoreCase)
+                        || sn.Equals("Sprites/Default", StringComparison.OrdinalIgnoreCase))
+                    {
+                        Color bc = _materialBaseColors[i];
+                        Color scaled = new Color(
+                            Mathf.Clamp(bc.r * brightness, 0f, 2f),
+                            Mathf.Clamp(bc.g * brightness, 0f, 2f),
+                            Mathf.Clamp(bc.b * brightness, 0f, 2f),
+                            bc.a);
+                        if (mat.HasProperty("_BaseColor")) mat.SetColor("_BaseColor", scaled);
+                        if (mat.HasProperty("_Color")) mat.SetColor("_Color", scaled);
+                    }
                 }
                 if (mat.HasProperty(BloomAlphaId))
                     mat.SetFloat(BloomAlphaId, bloom);
@@ -936,7 +949,9 @@ namespace VRC2BeatSaber.IK
         {
             _allRenderers.Clear();
             _allMaterials.Clear();
+            _materialBaseColors.Clear();
             var matSet = new HashSet<Material>();
+            float initBright = Mathf.Clamp(PluginConfig.Instance?.AvatarBrightness ?? 1.0f, 0.25f, 2.0f);
 
             foreach (var r in GetComponentsInChildren<Renderer>(true))
             {
@@ -944,7 +959,15 @@ namespace VRC2BeatSaber.IK
                 foreach (var m in r.materials)
                 {
                     if (m != null && matSet.Add(m))
+                    {
                         _allMaterials.Add(m);
+                        Color c = m.HasProperty("_BaseColor") ? m.GetColor("_BaseColor")
+                            : (m.HasProperty("_Color") ? m.GetColor("_Color") : Color.white);
+                        // Un-apply initial brightness applied during URP migration so live slider scales cleanly
+                        if (!m.HasProperty(BrightnessId) && initBright > 0.01f)
+                            c = new Color(c.r / initBright, c.g / initBright, c.b / initBright, c.a);
+                        _materialBaseColors.Add(c);
+                    }
                 }
             }
         }
