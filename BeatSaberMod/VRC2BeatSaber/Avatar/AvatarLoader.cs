@@ -440,9 +440,15 @@ namespace VRC2BeatSaber.Avatar
         private static void OptimizeAvatarRenderersForVR(GameObject root)
         {
             var generousBounds = new Bounds(new Vector3(0f, 0.9f, 0f), new Vector3(2.6f, 2.6f, 2.6f));
+            foreach (var tr in root.GetComponentsInChildren<Transform>(true))
+            {
+                if (tr != null)
+                    tr.gameObject.layer = AvatarIKController.AvatarLayer;
+            }
             foreach (var r in root.GetComponentsInChildren<Renderer>(true))
             {
                 if (r == null) continue;
+                r.gameObject.layer = AvatarIKController.AvatarLayer;
                 r.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
                 r.receiveShadows = false;
                 r.lightProbeUsage = UnityEngine.Rendering.LightProbeUsage.Off;

@@ -244,6 +244,7 @@ namespace VRC2BeatSaber.UI
             NotifyPropertyChanged(nameof(FingerGripStrength));
             NotifyPropertyChanged(nameof(EnableDynamicArmStretch));
             NotifyPropertyChanged(nameof(EnableWalkAnimation));
+            NotifyPropertyChanged(nameof(EnableFullBodyTracking));
             NotifyPropertyChanged(nameof(EnableTailFloorCollider));
             NotifyPropertyChanged(nameof(TailPitchOffset));
             NotifyPropertyChanged(nameof(TailYawOffset));
@@ -397,11 +398,14 @@ namespace VRC2BeatSaber.UI
             {
                 var ik = _manager?.CurrentAvatar?.IKController;
                 if (ik == null) return ModLocalization.T("no_avatar");
-                return ModLocalization.Fmt("cal_live_fmt",
+                string line = ModLocalization.Fmt("cal_live_fmt",
                     ik.LiveHeadHeight,
                     ik.IsFpfcOrIdleHands ? 0f : ik.LiveHandDistance,
                     ik.AppliedScale,
                     PluginConfig.Instance.ArmScaleMultiplier);
+                if (PluginConfig.Instance.EnableFullBodyTracking)
+                    line += $" | FBT: {ik.ActiveFbtSummary}";
+                return line;
             }
         }
 
@@ -629,6 +633,19 @@ namespace VRC2BeatSaber.UI
         {
             get => PluginConfig.Instance.EnableWalkAnimation;
             set { PluginConfig.Instance.EnableWalkAnimation = value; PluginConfig.Instance.Changed(); }
+        }
+
+        [UIValue("EnableFullBodyTracking")]
+        public bool EnableFullBodyTracking
+        {
+            get => PluginConfig.Instance.EnableFullBodyTracking;
+            set
+            {
+                PluginConfig.Instance.EnableFullBodyTracking = value;
+                PluginConfig.Instance.Changed();
+                _manager?.CurrentAvatar?.IKController?.ResetFullBodyTracking();
+                NotifyPropertyChanged(nameof(CalibrationLiveText));
+            }
         }
 
         [UIValue("EnableLipSync")]

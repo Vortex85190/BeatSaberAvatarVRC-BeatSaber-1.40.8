@@ -41,6 +41,8 @@ namespace VRC2BeatSaber.IK
         private float _rightWristToPalmDist = 0.06f;
         private Quaternion _headRestOffset = Quaternion.identity;
         private Quaternion _neckRestOffset = Quaternion.identity;
+        private Quaternion _hipsRestOffset = Quaternion.identity;
+        private Quaternion _chestRestOffset = Quaternion.identity;
         private Quaternion _leftFootRestOffset = Quaternion.identity;
         private Quaternion _rightFootRestOffset = Quaternion.identity;
         private Vector3 _headToViewLocal;
@@ -101,10 +103,28 @@ namespace VRC2BeatSaber.IK
         private readonly List<bool> _fpHiddenRenderersSavedEnabled = new List<bool>();
         private readonly List<Renderer> _allRenderers = new List<Renderer>();
         private readonly List<Material> _allMaterials = new List<Material>();
-        private readonly Dictionary<int, byte> _cameraKindCache = new Dictionary<int, byte>(); // 0=unknown, 1=mirror, 2=namedFP
+        // Beat Saber / Camera2 / CustomAvatars standard visibility layers (zero hard dependency on Camera2.dll!)
+        // Camera2 sets bit 10 (Avatar) + bit 3 (ThirdPerson) or bit 6 (FirstPerson) per camera based on Visible Objects -> Avatar.
+        public const int AvatarLayer = 10;
+        public const int ThirdPersonAvatarLayer = 3;
+        public const int FirstPersonAvatarLayer = 6;
+        public const int AvatarLayerMask = 1 << AvatarLayer;
+        public const int ThirdPersonAvatarMask = 1 << ThirdPersonAvatarLayer;
+        public const int FirstPersonAvatarMask = 1 << FirstPersonAvatarLayer;
+
+        public enum CameraAvatarRenderMode
+        {
+            Skip = 0,
+            ThirdPerson = 1,
+            FirstPerson = 2
+        }
+
+        private readonly Dictionary<int, byte> _cameraKindCache = new Dictionary<int, byte>(); // 1=mirror, 2=SmoothCamera, 3=generic/Cam2, 4=namedFP
         private bool _renderersVisible = true;
         private bool _headHiddenForCamera;
         private bool _allHiddenForCamera;
+        private Camera _savedMaskCamera;
+        private int _savedCameraCullingMask;
         private Vector3 _lastWorldHeadPos = new Vector3(0f, 1.65f, 0f);
 
         // External tracking sources (uses real Beat Saber SaberManager handles in gameplay!)
@@ -114,15 +134,25 @@ namespace VRC2BeatSaber.IK
         private Transform _menuLeftHand;
         private Transform _menuRightHand;
 
+        // Opt-in Full-Body Tracking (FBT) manager (0 overhead when EnableFullBodyTracking == false!)
+        private readonly FullBodyTrackerManager _fbt = new FullBodyTrackerManager();
+
         // Live tracking measurements (exposed for Calibration GUI!)
         public float LiveHeadHeight { get; private set; } = 1.65f;
         public float LiveHandDistance { get; private set; } = 0.70f;
         public float AppliedScale { get; private set; } = 1.0f;
         public bool IsFpfcOrIdleHands { get; private set; }
+        public int ActiveFbtTrackerCount => _fbt.ActiveTrackerCount;
+        public string ActiveFbtSummary => _fbt.ActiveRolesSummary;
         public bool IsCalibrationCountdownRunning { get; private set; }
         public string CalibrationStatusMessage { get; private set; } = "Clique sur Calibrer T-Pose (4s) : debout, bras écartés, tête au milieu.";
         public float AvatarReferenceEyeHeight => _avatarEyeHeight;
         public float AvatarReferenceArmSpan => _avatarArmSpan;
+
+        public void ResetFullBodyTracking()
+        {
+            _fbt.ResetAssignmentsAndOffsets();
+        }
 
         private Coroutine _calibrationCoroutine;
 
@@ -360,7 +390,30 @@ namespace VRC2BeatSaber.IK
                 cfg.HeadZOffset = Mathf.Clamp(-avgHeadFwd * 0.5f, -0.10f, 0.06f);
 
                 cfg.Changed();
-                CalibrationStatusMessage = ModLocalization.Fmt("cal_ok", cfg.CalibratedPlayerHeight, bodyScale, cfg.ArmScaleMultiplier);
+
+                int calibratedFbt = 0;
+                if (cfg.EnableFullBodyTracking && TryGetTrackingPose(out Vector3 fbtHPos, out Quaternion fbtHRot, out _, out _, out _, out _, out _))
+                {
+                    Vector3 fbtFwd = fbtHRot * Vector3.forward;
+                    fbtFwd.y = 0f;
+                    fbtFwd = fbtFwd.sqrMagnitude > 0.001f ? fbtFwd.normalized : Vector3.forward;
+                    Quaternion standYaw = Quaternion.LookRotation(fbtFwd, Vector3.up);
+                    float wFloor = cfg.FloorOffset;
+                    Vector3 standRoot = new Vector3(fbtHPos.x, wFloor, fbtHPos.z);
+                    Vector3 idealHip = new Vector3(standRoot.x, wFloor + _avatarHipHeight * bodyScale, standRoot.z);
+                    Vector3 idealL = new Vector3(standRoot.x, wFloor + _leftFootRestY * bodyScale, standRoot.z) + standYaw * new Vector3(_leftFootRestX * bodyScale, 0f, 0f);
+                    Vector3 idealR = new Vector3(standRoot.x, wFloor + _rightFootRestY * bodyScale, standRoot.z) + standYaw * new Vector3(_rightFootRestX * bodyScale, 0f, 0f);
+                    calibratedFbt = _fbt.CalibrateFromCurrentStandingPose(fbtHPos, fbtHRot, standYaw, idealHip, idealL, idealR);
+                }
+
+                string okMsg = ModLocalization.Fmt("cal_ok", cfg.CalibratedPlayerHeight, bodyScale, cfg.ArmScaleMultiplier);
+                if (cfg.EnableFullBodyTracking)
+                {
+                    okMsg += calibratedFbt > 0
+                        ? $"  |  FBT: {calibratedFbt} tracker(s) OK"
+                        : "  |  FBT: 0 tracker";
+                }
+                CalibrationStatusMessage = okMsg;
             }
             else
             {
@@ -397,6 +450,7 @@ namespace VRC2BeatSaber.IK
             cfg.CloseHandsOnSabers = true;
             cfg.FingerGripStrength = 0.95f;
             cfg.Changed();
+            _fbt.ResetAssignmentsAndOffsets();
             CalibrationStatusMessage = ModLocalization.T("cal_reset");
         }
 
@@ -566,6 +620,15 @@ namespace VRC2BeatSaber.IK
             if (_hips != null)
             {
                 _avatarHipHeight = Mathf.Max(0.25f, transform.InverseTransformPoint(_hips.position).y - _avatarLowestFootY);
+                _hipsRestOffset = Quaternion.Inverse(transform.rotation) * _hips.rotation;
+            }
+            if (_upperChest != null)
+            {
+                _chestRestOffset = Quaternion.Inverse(transform.rotation) * _upperChest.rotation;
+            }
+            else if (_chest != null)
+            {
+                _chestRestOffset = Quaternion.Inverse(transform.rotation) * _chest.rotation;
             }
 
             if (_head != null)
@@ -900,6 +963,8 @@ namespace VRC2BeatSaber.IK
 
             foreach (var r in GetComponentsInChildren<Renderer>(true))
             {
+                if (r.gameObject.layer != AvatarLayer)
+                    r.gameObject.layer = AvatarLayer;
                 _allRenderers.Add(r);
                 foreach (var m in r.materials)
                 {
@@ -986,6 +1051,34 @@ namespace VRC2BeatSaber.IK
             Vector3 rootPos = new Vector3(targetHeadWorld.x, rootY, targetHeadWorld.z);
             rootPos -= (bodyYawRot * Vector3.forward) * (0.04f + crouchDelta * 0.14f);
 
+            // 3b. Opt-in Full-Body Tracking (FBT): 0 overhead when EnableFullBodyTracking is false!
+            bool useFbt = cfg != null && cfg.EnableFullBodyTracking;
+            FullBodyPoseSnapshot fbtPose = default;
+            if (useFbt)
+            {
+                Vector3 idealHipForFbt = new Vector3(rootPos.x, worldFloorY + _avatarHipHeight * scale, rootPos.z);
+                Vector3 idealLeftForFbt = new Vector3(rootPos.x, worldFloorY + _leftFootRestY * scale, rootPos.z)
+                                          + bodyYawRot * new Vector3(_leftFootRestX * scale, 0f, 0f);
+                Vector3 idealRightForFbt = new Vector3(rootPos.x, worldFloorY + _rightFootRestY * scale, rootPos.z)
+                                           + bodyYawRot * new Vector3(_rightFootRestX * scale, 0f, 0f);
+
+                _fbt.UpdateTrackers(Time.time, headPos, headRot, bodyYawRot, idealHipForFbt, idealLeftForFbt, idealRightForFbt, out fbtPose);
+
+                if (fbtPose.HasWaist)
+                {
+                    Vector3 waistFwd = fbtPose.WaistRot * Vector3.forward;
+                    waistFwd.y = 0f;
+                    if (waistFwd.sqrMagnitude > 0.001f)
+                    {
+                        float waistYaw = Mathf.Atan2(waistFwd.x, waistFwd.z) * Mathf.Rad2Deg;
+                        _smoothedBodyYaw = Mathf.LerpAngle(_smoothedBodyYaw, waistYaw, 1f - Mathf.Exp(-18f * dtFrame));
+                        bodyYawRot = Quaternion.Euler(0f, _smoothedBodyYaw, 0f);
+                    }
+                    rootPos.x = fbtPose.WaistPos.x;
+                    rootPos.z = fbtPose.WaistPos.z;
+                }
+            }
+
             transform.position = rootPos;
             transform.rotation = bodyYawRot;
 
@@ -1011,21 +1104,66 @@ namespace VRC2BeatSaber.IK
             RestoreRestRotation(_rightLowerLeg);
             RestoreRestRotation(_rightFoot);
 
-            // 5. Pelvis height & subtle torso lean (crouch-friendly for Beat Saber walls!)
-            if (_hips != null)
+            // 5. Pelvis height & torso orientation (Real FBT Waist + Spine Aim OR 3-Point Procedural Crouch)
+            bool fbtWaistActive = useFbt && fbtPose.HasWaist && _hips != null;
+            if (fbtWaistActive)
             {
-                float targetHipY = Mathf.Max(0.25f * scale, _avatarHipHeight * scale - crouchDelta * 0.85f);
-                _hips.position = new Vector3(rootPos.x, worldFloorY + targetHipY, rootPos.z);
+                Vector3 trackedHipPos = fbtPose.WaistPos;
+                trackedHipPos.y = Mathf.Max(worldFloorY + 0.18f * scale, trackedHipPos.y);
+
+                // Spine-length safety tether so tracking glitches can never detach hips from upper body
+                float maxSpineDist = Mathf.Max(0.45f, (_avatarEyeHeight - _avatarHipHeight) * 1.45f) * scale;
+                Vector3 headToHip = trackedHipPos - targetHeadWorld;
+                if (headToHip.sqrMagnitude > maxSpineDist * maxSpineDist)
+                {
+                    trackedHipPos = targetHeadWorld + headToHip.normalized * maxSpineDist;
+                }
+
+                _hips.position = trackedHipPos;
+                _hips.rotation = fbtPose.WaistRot * _hipsRestOffset;
+
+                // Smoothly aim spine/chest from tracked hips toward real head position
+                if (_head != null)
+                {
+                    Vector3 curSpineDir = _head.position - _hips.position;
+                    Vector3 targetSpineDir = targetHeadWorld - _hips.position;
+                    if (curSpineDir.sqrMagnitude > 0.0025f && targetSpineDir.sqrMagnitude > 0.0025f)
+                    {
+                        Quaternion fullAim = Quaternion.FromToRotation(curSpineDir.normalized, targetSpineDir.normalized);
+                        Quaternion clampedAim = Quaternion.RotateTowards(Quaternion.identity, fullAim, 50f);
+                        Quaternion halfAim = Quaternion.Slerp(Quaternion.identity, clampedAim, 0.5f);
+                        if (_spine != null) _spine.rotation = halfAim * _spine.rotation;
+                        if (_chest != null) _chest.rotation = halfAim * _chest.rotation;
+                    }
+                }
+
+                if (fbtPose.HasChest)
+                {
+                    Transform chestBone = _upperChest != null ? _upperChest : _chest;
+                    if (chestBone != null)
+                    {
+                        Quaternion chestTarget = fbtPose.ChestRot * _chestRestOffset;
+                        chestBone.rotation = Quaternion.Slerp(chestBone.rotation, chestTarget, 0.55f);
+                    }
+                }
+            }
+            else
+            {
+                if (_hips != null)
+                {
+                    float targetHipY = Mathf.Max(0.25f * scale, _avatarHipHeight * scale - crouchDelta * 0.85f);
+                    _hips.position = new Vector3(rootPos.x, worldFloorY + targetHipY, rootPos.z);
+                }
+
+                float leanPitch = Mathf.Clamp(crouchDelta * 32f, 0f, 28f);
+                if (_spine != null)
+                    _spine.rotation = Quaternion.AngleAxis(leanPitch * 0.55f, bodyYawRot * Vector3.right) * _spine.rotation;
+                if (_chest != null)
+                    _chest.rotation = Quaternion.AngleAxis(leanPitch * 0.45f, bodyYawRot * Vector3.right) * _chest.rotation;
             }
 
-            float leanPitch = Mathf.Clamp(crouchDelta * 32f, 0f, 28f);
-            if (_spine != null)
-                _spine.rotation = Quaternion.AngleAxis(leanPitch * 0.55f, bodyYawRot * Vector3.right) * _spine.rotation;
-            if (_chest != null)
-                _chest.rotation = Quaternion.AngleAxis(leanPitch * 0.45f, bodyYawRot * Vector3.right) * _chest.rotation;
-
             // 6. UpperChest subtle twist + Neck & Head free 1:1 orientation + exact head position lock
-            if (_upperChest != null)
+            if (_upperChest != null && !(useFbt && fbtPose.HasChest))
             {
                 float headRelYaw = Mathf.DeltaAngle(_smoothedBodyYaw, targetYaw);
                 float chestTwist = Mathf.Clamp(headRelYaw * 0.18f, -14f, 14f);
@@ -1040,7 +1178,9 @@ namespace VRC2BeatSaber.IK
                 Vector3 headErr = targetHeadWorld - _head.position;
                 if (_hips != null)
                 {
-                    _hips.position += new Vector3(headErr.x * 0.85f, headErr.y * 0.9f, headErr.z * 0.85f);
+                    float corrXZ = fbtWaistActive ? 0.25f : 0.85f;
+                    float corrY = fbtWaistActive ? 0.25f : 0.90f;
+                    _hips.position += new Vector3(headErr.x * corrXZ, headErr.y * corrY, headErr.z * corrXZ);
                 }
             }
 
@@ -1140,13 +1280,16 @@ namespace VRC2BeatSaber.IK
             ApplyFingerGrip(_leftFingers, gripAmount);
             ApplyFingerGrip(_rightFingers, gripAmount);
 
-            // 8. Grounded procedural legs + 0-GC alternating walk/stepping animation!
+            // 8. Grounded legs: Full-Body Trackers (when active) OR 0-GC alternating walk/stepping animation!
+            bool fbtLeftFoot = useFbt && fbtPose.HasLeftFoot;
+            bool fbtRightFoot = useFbt && fbtPose.HasRightFoot;
+
             Vector3 idealLeftFoot = new Vector3(rootPos.x, worldFloorY + _leftFootRestY * scale, rootPos.z)
                                     + bodyYawRot * new Vector3(_leftFootRestX * scale, 0f, 0f);
             Vector3 idealRightFoot = new Vector3(rootPos.x, worldFloorY + _rightFootRestY * scale, rootPos.z)
                                      + bodyYawRot * new Vector3(_rightFootRestX * scale, 0f, 0f);
 
-            bool enableWalk = cfg == null || cfg.EnableWalkAnimation;
+            bool enableWalk = (cfg == null || cfg.EnableWalkAnimation) && !(fbtLeftFoot && fbtRightFoot);
             float dt = Mathf.Clamp(Time.deltaTime, 0.001f, 0.05f);
 
             Vector3 leftFootTarget;
@@ -1166,7 +1309,7 @@ namespace VRC2BeatSaber.IK
                     out leftFootSwingPitch, out rightFootSwingPitch,
                     out float hipStepBob);
 
-                if (_hips != null && hipStepBob > 0.0001f)
+                if (_hips != null && !fbtWaistActive && hipStepBob > 0.0001f)
                 {
                     _hips.position += Vector3.up * hipStepBob;
                 }
@@ -1184,22 +1327,64 @@ namespace VRC2BeatSaber.IK
             Vector3 kneePoleL = leftFootTarget + leftFootYawRot * new Vector3(-0.08f, 0.45f * scale, 0.65f);
             Vector3 kneePoleR = rightFootTarget + rightFootYawRot * new Vector3(0.08f, 0.45f * scale, 0.65f);
 
+            if (fbtLeftFoot)
+            {
+                leftFootTarget = fbtPose.LeftFootPos;
+                leftFootTarget.y = Mathf.Max(worldFloorY + _leftFootRestY * scale, leftFootTarget.y);
+
+                Vector3 footFwdL = fbtPose.LeftFootRot * Vector3.forward;
+                footFwdL.y = 0f;
+                Vector3 hipFwd = bodyYawRot * Vector3.forward;
+                Vector3 bendFwdL = (footFwdL.sqrMagnitude > 0.001f ? (hipFwd * 0.45f + footFwdL.normalized * 0.55f) : hipFwd).normalized;
+                kneePoleL = fbtPose.HasLeftKnee
+                    ? fbtPose.LeftKneePos
+                    : (leftFootTarget + bendFwdL * (0.65f * scale) + Vector3.up * (0.45f * scale));
+            }
+
+            if (fbtRightFoot)
+            {
+                rightFootTarget = fbtPose.RightFootPos;
+                rightFootTarget.y = Mathf.Max(worldFloorY + _rightFootRestY * scale, rightFootTarget.y);
+
+                Vector3 footFwdR = fbtPose.RightFootRot * Vector3.forward;
+                footFwdR.y = 0f;
+                Vector3 hipFwd = bodyYawRot * Vector3.forward;
+                Vector3 bendFwdR = (footFwdR.sqrMagnitude > 0.001f ? (hipFwd * 0.45f + footFwdR.normalized * 0.55f) : hipFwd).normalized;
+                kneePoleR = fbtPose.HasRightKnee
+                    ? fbtPose.RightKneePos
+                    : (rightFootTarget + bendFwdR * (0.65f * scale) + Vector3.up * (0.45f * scale));
+            }
+
             SolveTwoBoneIK(_leftUpperLeg, _leftLowerLeg, _leftFoot, leftFootTarget, kneePoleL);
             SolveTwoBoneIK(_rightUpperLeg, _rightLowerLeg, _rightFoot, rightFootTarget, kneePoleR);
 
             if (_leftFoot != null)
             {
-                Quaternion swingL = Mathf.Abs(leftFootSwingPitch) > 0.01f
-                    ? Quaternion.AngleAxis(leftFootSwingPitch, leftFootYawRot * Vector3.right)
-                    : Quaternion.identity;
-                _leftFoot.rotation = swingL * leftFootYawRot * _leftFootRestOffset;
+                if (fbtLeftFoot)
+                {
+                    _leftFoot.rotation = fbtPose.LeftFootRot * _leftFootRestOffset;
+                }
+                else
+                {
+                    Quaternion swingL = Mathf.Abs(leftFootSwingPitch) > 0.01f
+                        ? Quaternion.AngleAxis(leftFootSwingPitch, leftFootYawRot * Vector3.right)
+                        : Quaternion.identity;
+                    _leftFoot.rotation = swingL * leftFootYawRot * _leftFootRestOffset;
+                }
             }
             if (_rightFoot != null)
             {
-                Quaternion swingR = Mathf.Abs(rightFootSwingPitch) > 0.01f
-                    ? Quaternion.AngleAxis(rightFootSwingPitch, rightFootYawRot * Vector3.right)
-                    : Quaternion.identity;
-                _rightFoot.rotation = swingR * rightFootYawRot * _rightFootRestOffset;
+                if (fbtRightFoot)
+                {
+                    _rightFoot.rotation = fbtPose.RightFootRot * _rightFootRestOffset;
+                }
+                else
+                {
+                    Quaternion swingR = Mathf.Abs(rightFootSwingPitch) > 0.01f
+                        ? Quaternion.AngleAxis(rightFootSwingPitch, rightFootYawRot * Vector3.right)
+                        : Quaternion.identity;
+                    _rightFoot.rotation = swingR * rightFootYawRot * _rightFootRestOffset;
+                }
             }
 
             // 9. Natural Eye Blinking
@@ -1940,9 +2125,10 @@ namespace VRC2BeatSaber.IK
             string camName = cam.name ?? "";
             if (camName == VrcAvatarMirror.MirrorCameraName)
                 kind = 1;
-            else if (camName.IndexOf("SmoothCamera", StringComparison.OrdinalIgnoreCase) >= 0 ||
-                     camName.IndexOf("FirstPerson", StringComparison.OrdinalIgnoreCase) >= 0)
+            else if (camName.IndexOf("SmoothCamera", StringComparison.OrdinalIgnoreCase) >= 0)
                 kind = 2;
+            else if (camName.IndexOf("FirstPerson", StringComparison.OrdinalIgnoreCase) >= 0)
+                kind = 4;
             else
                 kind = 3;
 
@@ -1951,46 +2137,111 @@ namespace VRC2BeatSaber.IK
             return kind;
         }
 
-        private bool IsFirstPersonCamera(Camera cam)
+        /// <summary>
+        /// Classifies a non-HMD camera (Camera2, CameraPlus, LIV, Beat Saber Floor Mirror, etc.)
+        /// using standard Beat Saber / Camera2 visibility layer bits:
+        /// - Avatar bit (10) absent  -> Skip (Camera2 Visible Objects -> Avatar = Hidden)
+        /// - ThirdPerson (3) only    -> ThirdPerson (Camera2 Positionable OR FirstPerson with ForceVisibleInFP, e.g. Facecam)
+        /// - FirstPerson (6) only    -> FirstPerson (Camera2 FirstPerson with Avatar = Visible)
+        /// - Both or neither         -> Fallback to camera name / distance heuristic
+        /// </summary>
+        public static CameraAvatarRenderMode EvaluateCameraAvatarMode(int cullingMask, bool isNamedFirstPerson, bool isNearHead)
         {
-            if (cam == null) return false;
-            byte kind = GetCameraKindCached(cam);
-            if (kind == 1) return false; // VRC2BS_MirrorCamera
-            if (kind == 2) return true;  // SmoothCamera / FirstPerson
+            if ((cullingMask & AvatarLayerMask) == 0)
+                return CameraAvatarRenderMode.Skip;
 
-            // 1. VR HMD main camera
-            if (cam == Camera.main || cam.stereoEnabled) return true;
+            bool hasThirdPerson = (cullingMask & ThirdPersonAvatarMask) != 0;
+            bool hasFirstPerson = (cullingMask & FirstPersonAvatarMask) != 0;
 
-            // 2. Desktop / Camera2 First-Person camera near player's head (0.45^2 = 0.2025, 0 sqrt!)
-            Vector3 camPos = cam.transform.position;
-            Vector3 headAnchor = _head != null ? _head.position : _lastWorldHeadPos;
-            if ((camPos - headAnchor).sqrMagnitude < 0.2025f)
-                return true;
-            if ((camPos - _lastWorldHeadPos).sqrMagnitude < 0.2025f)
-                return true;
+            if (hasThirdPerson && !hasFirstPerson)
+                return CameraAvatarRenderMode.ThirdPerson;
 
-            return false;
-        }
+            if (hasFirstPerson && !hasThirdPerson)
+                return CameraAvatarRenderMode.FirstPerson;
 
-        private bool IsVrHmdCamera(Camera cam)
-        {
-            if (cam == null) return false;
-            if (GetCameraKindCached(cam) == 1) return false;
-            return cam.stereoEnabled || cam == Camera.main;
+            return (isNamedFirstPerson || isNearHead)
+                ? CameraAvatarRenderMode.FirstPerson
+                : CameraAvatarRenderMode.ThirdPerson;
         }
 
         private void OnCameraPreCull(Camera cam)
         {
+            // Defensive cleanup in case a previous camera aborted before OnPostRender
+            if (_headHiddenForCamera || _savedMaskCamera != null)
+                RestoreHeadAfterCamera();
+
             if (cam == null || cam.cullingMask == 0 || !_renderersVisible) return;
             var cfg = PluginConfig.Instance;
             if (cfg == null || !cfg.Enabled) return;
 
-            bool isVrCam = IsVrHmdCamera(cam);
-            bool isFpCam = isVrCam || IsFirstPersonCamera(cam);
-            if (!isFpCam) return;
+            byte camKind = GetCameraKindCached(cam);
+            if (camKind == 1) return; // VRC2BS_MirrorCamera isolates layer 30 and always renders full head
 
-            // Completely hide avatar in VR headset when VisibleInVR is disabled (still visible in Camera2 & 3D Mirror!)
-            if ((!cfg.VisibleInVR && isVrCam) || !cfg.VisibleInFirstPerson)
+            bool isVrCam = cam.stereoEnabled || cam == Camera.main;
+            bool isSmoothCam = camKind == 2; // Beat Saber built-in SmoothCamera (when Camera2 is absent)
+
+            if (isVrCam)
+            {
+                // Completely hide avatar in VR headset when VisibleInVR (or VisibleInFirstPerson) is disabled
+                // while keeping Camera2 & 3D Mirror 100% visible!
+                if (!cfg.VisibleInVR || !cfg.VisibleInFirstPerson)
+                {
+                    SetAvatarRenderersVisible(false);
+                    _allHiddenForCamera = true;
+                    _headHiddenForCamera = true;
+                    return;
+                }
+
+                // Ensure VR HMD camera renders AvatarLayer (10) even without CustomAvatars installed
+                if ((cam.cullingMask & AvatarLayerMask) == 0)
+                {
+                    _savedMaskCamera = cam;
+                    _savedCameraCullingMask = cam.cullingMask;
+                    cam.cullingMask |= AvatarLayerMask;
+                }
+
+                if (cfg.HideHeadInFirstPerson)
+                    ApplyFirstPersonHeadHide();
+                return;
+            }
+
+            if (isSmoothCam)
+            {
+                if (!cfg.VisibleInFirstPerson)
+                {
+                    SetAvatarRenderersVisible(false);
+                    _allHiddenForCamera = true;
+                    _headHiddenForCamera = true;
+                    return;
+                }
+
+                if ((cam.cullingMask & AvatarLayerMask) == 0)
+                {
+                    _savedMaskCamera = cam;
+                    _savedCameraCullingMask = cam.cullingMask;
+                    cam.cullingMask |= AvatarLayerMask;
+                }
+
+                if (cfg.HideHeadInFirstPerson)
+                    ApplyFirstPersonHeadHide();
+                return;
+            }
+
+            // Camera2 / third-party cameras: respect Camera2 Visible Objects -> Avatar natively via layer 10/3/6!
+            // - Avatar = Hidden           -> bit 10 absent -> Unity culls AvatarLayer (10) automatically!
+            // - Avatar = Visible (3rdP)   -> bit 10 + bit 3 -> full body + full head!
+            // - Avatar = ForceVisibleInFP -> bit 10 + bit 3 -> full body + full head (even close-up Facecam)!
+            // - Avatar = Visible (1stP)   -> bit 10 + bit 6 -> headless 1st-person view!
+            Vector3 camPos = cam.transform.position;
+            Vector3 headAnchor = _head != null ? _head.position : _lastWorldHeadPos;
+            bool nearHead = (camPos - headAnchor).sqrMagnitude < 0.2025f ||
+                            (camPos - _lastWorldHeadPos).sqrMagnitude < 0.2025f;
+
+            CameraAvatarRenderMode mode = EvaluateCameraAvatarMode(cam.cullingMask, camKind == 4, nearHead);
+            if (mode != CameraAvatarRenderMode.FirstPerson)
+                return;
+
+            if (!cfg.VisibleInFirstPerson)
             {
                 SetAvatarRenderersVisible(false);
                 _allHiddenForCamera = true;
@@ -1998,8 +2249,12 @@ namespace VRC2BeatSaber.IK
                 return;
             }
 
-            if (!cfg.HideHeadInFirstPerson) return;
+            if (cfg.HideHeadInFirstPerson)
+                ApplyFirstPersonHeadHide();
+        }
 
+        private void ApplyFirstPersonHeadHide()
+        {
             _headHiddenForCamera = true;
 
             // 1. Swap shared Body meshes to their clean Headless 1st-person mesh (0% head/snout/inside-of-head!)
@@ -2034,12 +2289,18 @@ namespace VRC2BeatSaber.IK
 
         private void OnCameraPostRender(Camera cam)
         {
-            if (!_headHiddenForCamera) return;
+            if (!_headHiddenForCamera && _savedMaskCamera == null) return;
             RestoreHeadAfterCamera();
         }
 
         private void RestoreHeadAfterCamera()
         {
+            if (_savedMaskCamera != null)
+            {
+                _savedMaskCamera.cullingMask = _savedCameraCullingMask;
+                _savedMaskCamera = null;
+            }
+
             if (!_headHiddenForCamera) return;
             _headHiddenForCamera = false;
 

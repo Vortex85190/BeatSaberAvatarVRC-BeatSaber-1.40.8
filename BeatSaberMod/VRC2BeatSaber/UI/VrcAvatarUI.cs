@@ -108,6 +108,7 @@ namespace VRC2BeatSaber.UI
             RebuildChoices();
             Notify(nameof(Enabled));
             Notify(nameof(SelectedAvatar));
+            Notify(nameof(EnableFullBodyTracking));
             Notify(nameof(StatusText));
         }
 
@@ -218,6 +219,18 @@ namespace VRC2BeatSaber.UI
         {
             get => PluginConfig.Instance.EnablePhysBones;
             set { PluginConfig.Instance.EnablePhysBones = value; PluginConfig.Instance.Changed(); }
+        }
+
+        [UIValue("EnableFullBodyTracking")]
+        public bool EnableFullBodyTracking
+        {
+            get => PluginConfig.Instance.EnableFullBodyTracking;
+            set
+            {
+                PluginConfig.Instance.EnableFullBodyTracking = value;
+                PluginConfig.Instance.Changed();
+                _manager.CurrentAvatar?.IKController?.ResetFullBodyTracking();
+            }
         }
 
         [UIValue("AutoToggleCustomAvatars")]

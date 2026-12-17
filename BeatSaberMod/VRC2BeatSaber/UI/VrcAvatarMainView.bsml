@@ -54,6 +54,7 @@
         <slider-setting text="Longueur des bras" value="ArmScaleMultiplier" min="0.75" max="1.35" increment="0.02" apply-on-change="true" />
         <slider-setting text="Décalage Sol (m)" value="FloorOffset" min="-0.30" max="0.30" increment="0.01" apply-on-change="true" />
         <slider-setting text="Corps Avant / Arrière (m)" value="HeadZOffset" min="-0.20" max="0.15" increment="0.01" apply-on-change="true" />
+        <toggle-setting text="Suivi corps entier (Full Body)" value="EnableFullBodyTracking" apply-on-change="true" />
         <toggle-setting text="Animation de marche" value="EnableWalkAnimation" apply-on-change="true" />
         <toggle-setting text="Bras adaptatifs (collés sabres)" value="EnableDynamicArmStretch" apply-on-change="true" />
         <toggle-setting text="Aligner paume sur sabre" value="AlignPalmToSaber" apply-on-change="true" />

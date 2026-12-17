@@ -50,8 +50,9 @@ $resolveHandler = [System.ResolveEventHandler]({
 }.GetNewClosure())
 [System.AppDomain]::CurrentDomain.add_AssemblyResolve($resolveHandler)
 
-# Preload UnityEngine.CoreModule from Beat Saber Managed
+# Preload UnityEngine.CoreModule & XRModule from Beat Saber Managed
 [void][System.Reflection.Assembly]::LoadFrom((Join-Path $managedDir "UnityEngine.CoreModule.dll"))
+[void][System.Reflection.Assembly]::LoadFrom((Join-Path $managedDir "UnityEngine.XRModule.dll"))
 
 try {
     $bsAsm = [System.Reflection.Assembly]::LoadFrom($bsDll)
@@ -212,6 +213,141 @@ try {
         $shortY.x -gt 0.85 -and $shortY.x -lt 0.99 -and
         [Math]::Abs($shortY.x - $shortY.z) -lt 0.001
     ) "got=($($shortY.x), $($shortY.y), $($shortY.z))"
+
+    # ------------------------------------------------------------------
+    # Test 5c3: AvatarIKController Camera2 Avatar visibility layer & mode classification
+    # ------------------------------------------------------------------
+    $avatarLayer = [int]$ikType.GetField("AvatarLayer").GetValue($null)
+    $tpLayer = [int]$ikType.GetField("ThirdPersonAvatarLayer").GetValue($null)
+    $fpLayer = [int]$ikType.GetField("FirstPersonAvatarLayer").GetValue($null)
+    Assert-True "Standard Beat Saber / Camera2 layer constants match (Avatar=10, ThirdPerson=3, FirstPerson=6)" (
+        $avatarLayer -eq 10 -and $tpLayer -eq 3 -and $fpLayer -eq 6
+    ) "got=($avatarLayer, $tpLayer, $fpLayer)"
+
+    $evalCamMode = $ikType.GetMethod("EvaluateCameraAvatarMode", [System.Reflection.BindingFlags]"Public,Static")
+    Assert-True "AvatarIKController.EvaluateCameraAvatarMode method found" ($null -ne $evalCamMode)
+
+    $maskDefaultOnly = 1 -shl 0
+    $maskCam2ThirdPerson = (1 -shl 0) -bor (1 -shl 10) -bor (1 -shl 3)
+    $maskCam2FirstPerson = (1 -shl 0) -bor (1 -shl 10) -bor (1 -shl 6)
+    $maskGenericAll = -1
+
+    $mHidden = $evalCamMode.Invoke($null, @([int]$maskDefaultOnly, $false, $false)).ToString()
+    $mTp = $evalCamMode.Invoke($null, @([int]$maskCam2ThirdPerson, $false, $false)).ToString()
+    $mFacecamClose = $evalCamMode.Invoke($null, @([int]$maskCam2ThirdPerson, $true, $true)).ToString()
+    $mFp = $evalCamMode.Invoke($null, @([int]$maskCam2FirstPerson, $false, $false)).ToString()
+    $mGenericNear = $evalCamMode.Invoke($null, @([int]$maskGenericAll, $false, $true)).ToString()
+    $mGenericFar = $evalCamMode.Invoke($null, @([int]$maskGenericAll, $false, $false)).ToString()
+
+    Assert-True "Camera2 Avatar=Hidden returns Skip" ($mHidden -eq "Skip") "got=$mHidden"
+    Assert-True "Camera2 Positionable Avatar=Visible returns ThirdPerson" ($mTp -eq "ThirdPerson") "got=$mTp"
+    Assert-True "Camera2 Facecam ForceVisibleInFP stays ThirdPerson even near head" ($mFacecamClose -eq "ThirdPerson") "got=$mFacecamClose"
+    Assert-True "Camera2 FirstPerson Avatar=Visible returns FirstPerson" ($mFp -eq "FirstPerson") "got=$mFp"
+    Assert-True "Generic camera falls back to distance heuristic (near=FirstPerson, far=ThirdPerson)" (
+        $mGenericNear -eq "FirstPerson" -and $mGenericFar -eq "ThirdPerson"
+    ) "near=$mGenericNear far=$mGenericFar"
+
+    # ------------------------------------------------------------------
+    # Test 5c4: Opt-in Full-Body Tracking (FullBodyTrackerManager)
+    # ------------------------------------------------------------------
+    $cfgType = $bsAsm.GetType("VRC2BeatSaber.Configuration.PluginConfig")
+    $cfgInst = [Activator]::CreateInstance($cfgType)
+    Assert-True "PluginConfig.EnableFullBodyTracking defaults to false (0 overhead opt-in)" ($cfgInst.EnableFullBodyTracking -eq $false)
+
+    $fbtType = $bsAsm.GetType("VRC2BeatSaber.IK.FullBodyTrackerManager")
+    $roleType = $bsAsm.GetType("VRC2BeatSaber.IK.FullBodyRole")
+    $sampleType = $bsAsm.GetType("VRC2BeatSaber.IK.FullBodyTrackerSample")
+    Assert-True "FullBodyTrackerManager types found" ($null -ne $fbtType -and $null -ne $roleType -and $null -ne $sampleType)
+
+    $classifyName = $fbtType.GetMethod("ClassifyTrackerRoleByName", [System.Reflection.BindingFlags]"Public,Static")
+    Assert-True "ClassifyTrackerRoleByName maps named SlimeVR/VDXR trackers & leaves generic None" (
+        ($classifyName.Invoke($null, @("SlimeVR Waist")).ToString() -eq "Waist") -and
+        ($classifyName.Invoke($null, @("VDXR Left Foot")).ToString() -eq "LeftFoot") -and
+        ($classifyName.Invoke($null, @("OpenXR Right Ankle")).ToString() -eq "RightFoot") -and
+        ($classifyName.Invoke($null, @("Left Knee Tracker")).ToString() -eq "LeftKnee") -and
+        ($classifyName.Invoke($null, @("Chest Tracker")).ToString() -eq "Chest") -and
+        ($classifyName.Invoke($null, @("VIVE Tracker 3.0 MV")).ToString() -eq "None")
+    )
+
+    $isIgnored = $fbtType.GetMethod("IsIgnoredNonTrackerDevice", [System.Reflection.BindingFlags]"Public,Static")
+    $xrCharsType = [UnityEngine.XR.InputDeviceCharacteristics]
+    $charTracked = [UnityEngine.XR.InputDeviceCharacteristics]::TrackedDevice
+    $charHmd = [UnityEngine.XR.InputDeviceCharacteristics]::HeadMounted
+    $charCtrl = [UnityEngine.XR.InputDeviceCharacteristics]::Controller
+    Assert-True "IsIgnoredNonTrackerDevice ignores HMD/Controllers/BaseStations and accepts Vive/SlimeVR trackers" (
+        ([bool]$isIgnored.Invoke($null, @("Meta Quest 3", $charHmd))) -and
+        ([bool]$isIgnored.Invoke($null, @("Touch Controller", $charCtrl))) -and
+        ([bool]$isIgnored.Invoke($null, @("SteamVR Base Station 2.0", $charTracked))) -and
+        (-not [bool]$isIgnored.Invoke($null, @("VIVE Tracker 3.0 MV", $charTracked))) -and
+        (-not [bool]$isIgnored.Invoke($null, @("SlimeVR Waist", $charTracked)))
+    )
+
+    # Spatial auto-assignment for 3 generic Vive Trackers (Waist + LeftFoot + RightFoot)
+    $listSampleType = [System.Collections.Generic.List`1].MakeGenericType($sampleType)
+    $samplesList = [Activator]::CreateInstance($listSampleType)
+
+    $s1 = [Activator]::CreateInstance($sampleType); $s1.Id = "T_WAIST"; $s1.DeviceName = "VIVE Tracker 3.0 MV"; $s1.WorldPos = [UnityEngine.Vector3]::new(0.0, 0.92, 0.0); $s1.WorldRot = [UnityEngine.Quaternion]::identity; $s1.IsTracked = $true
+    $s2 = [Activator]::CreateInstance($sampleType); $s2.Id = "T_LFOOT"; $s2.DeviceName = "VIVE Tracker 3.0 MV"; $s2.WorldPos = [UnityEngine.Vector3]::new(-0.15, 0.12, 0.05); $s2.WorldRot = [UnityEngine.Quaternion]::identity; $s2.IsTracked = $true
+    $s3 = [Activator]::CreateInstance($sampleType); $s3.Id = "T_RFOOT"; $s3.DeviceName = "VIVE Tracker 3.0 MV"; $s3.WorldPos = [UnityEngine.Vector3]::new(0.16, 0.11, 0.04); $s3.WorldRot = [UnityEngine.Quaternion]::identity; $s3.IsTracked = $true
+    $samplesList.Add($s1); $samplesList.Add($s2); $samplesList.Add($s3)
+
+    $dictRoleType = [System.Collections.Generic.Dictionary`2].MakeGenericType([string], $roleType)
+    $roleMap = [Activator]::CreateInstance($dictRoleType)
+    $assignSpatially = $fbtType.GetMethod("AssignRolesSpatially", [System.Reflection.BindingFlags]"Public,Static")
+    $assignSpatially.Invoke($null, @($samplesList, [UnityEngine.Vector3]::new(0.0, 1.65, 0.0), [UnityEngine.Vector3]::new(0.0, 0.0, 1.0), $roleMap)) | Out-Null
+
+    Assert-True "AssignRolesSpatially assigns generic 3-tracker FBT cleanly (Waist, LeftFoot, RightFoot)" (
+        ($roleMap["T_WAIST"].ToString() -eq "Waist") -and
+        ($roleMap["T_LFOOT"].ToString() -eq "LeftFoot") -and
+        ($roleMap["T_RFOOT"].ToString() -eq "RightFoot")
+    ) "got W=$($roleMap['T_WAIST']) L=$($roleMap['T_LFOOT']) R=$($roleMap['T_RFOOT'])"
+
+    # XR-to-World horizontal RoomAdjust transform (90 deg room yaw + offset, ignoring head pitch)
+    $computeXrToW = $fbtType.GetMethod("ComputeXrToWorldTransform", [System.Reflection.BindingFlags]"Public,Static")
+    $s45 = [float][Math]::Sin([Math]::PI / 4.0)
+    $c45 = [float][Math]::Cos([Math]::PI / 4.0)
+    $qYaw90 = [UnityEngine.Quaternion]::new(0.0, $s45, 0.0, $c45)
+    $sP15 = [float][Math]::Sin(7.5 * $deg2rad); $cP15 = [float][Math]::Cos(7.5 * $deg2rad)
+    $qPitch15 = [UnityEngine.Quaternion]::new($sP15, 0.0, 0.0, $cP15)
+    $sP10 = [float][Math]::Sin(5.0 * $deg2rad); $cP10 = [float][Math]::Cos(5.0 * $deg2rad)
+    $qPitch10 = [UnityEngine.Quaternion]::new($sP10, 0.0, 0.0, $cP10)
+
+    $xrArgs = [System.Array]::CreateInstance([object], 6)
+    $xrArgs[0] = [UnityEngine.Vector3]::new(1.0, 1.65, -2.0) # worldHeadPos
+    $xrArgs[1] = $qYaw90 * $qPitch15 # worldHeadRot (90 deg yaw + 15 deg pitch)
+    $xrArgs[2] = [UnityEngine.Vector3]::new(0.0, 1.65, 0.0) # xrHeadPos
+    $xrArgs[3] = $qPitch10 # xrHeadRot (slightly different pitch due to latency)
+    $xrArgs[4] = [UnityEngine.Vector3]::zero
+    $xrArgs[5] = [UnityEngine.Quaternion]::identity
+    $computeXrToW.Invoke($null, $xrArgs) | Out-Null
+    $originPos = $xrArgs[4]
+    $originRot = $xrArgs[5]
+    $mappedFwd = $originRot * [UnityEngine.Vector3]::new(0.0, 0.0, 1.0)
+    Assert-True "ComputeXrToWorldTransform rotates +Z -> +X for 90 deg RoomRotation & keeps floor flat (Y=0)" (
+        [Math]::Abs($mappedFwd.x - 1.0) -lt 0.01 -and
+        [Math]::Abs($mappedFwd.y) -lt 0.001 -and
+        [Math]::Abs($originPos.y) -lt 0.001
+    ) "mappedFwd=($($mappedFwd.x),$($mappedFwd.y),$($mappedFwd.z)) originY=$($originPos.y)"
+
+    # Strap orientation calibration recovers upright identity from arbitrary rotated tracker
+    $computeCal = $fbtType.GetMethod("ComputeCalibrationOffset", [System.Reflection.BindingFlags]"Public,Static")
+    $rawTrackerRot = $qYaw90 * $qPitch15
+    $calArgs = [System.Array]::CreateInstance([object], 7)
+    $calArgs[0] = [UnityEngine.Vector3]::new(0.0, 0.90, 0.08) # rawTrackerPos
+    $calArgs[1] = $rawTrackerRot
+    $calArgs[2] = [UnityEngine.Vector3]::new(0.0, 0.92, 0.0) # targetHipPos
+    $calArgs[3] = [UnityEngine.Quaternion]::identity # standing target rot
+    $calArgs[4] = [float]0.25
+    $calArgs[5] = [UnityEngine.Vector3]::zero
+    $calArgs[6] = [UnityEngine.Quaternion]::identity
+    $computeCal.Invoke($null, $calArgs) | Out-Null
+    $calRot = $rawTrackerRot * $calArgs[6]
+    $calPos = [UnityEngine.Vector3]::new(0.0, 0.90, 0.08) + ($rawTrackerRot * $calArgs[5])
+    $dotId = [Math]::Abs($calRot.w)
+    $posErr = [UnityEngine.Vector3]::Distance($calPos, [UnityEngine.Vector3]::new(0.0, 0.92, 0.0))
+    Assert-True "ComputeCalibrationOffset aligns arbitrary strap angle to upright target and shifts position" (
+        $dotId -gt 0.9999 -and $posErr -lt 0.002
+    ) "dotId=$dotId posErr=$posErr"
 
     # ------------------------------------------------------------------
     # Test 5d: AvatarAudioLinkController.EvaluateFourBands (4-band FFT split)

@@ -227,6 +227,7 @@ namespace VRC2BeatSaber.Localization
             ["Longueur des bras"] = new Entry("Arm Length Scale", "Longueur des bras", "腕の長さスケール", "Armlänge", "Longitud de brazos", "팔 길이 배율"),
             ["Décalage Sol (m)"] = new Entry("Floor Offset (m)", "Décalage Sol (m)", "床の高さ (m)", "Boden-Offset (m)", "Desfase suelo (m)", "바닥 높이 (m)"),
             ["Corps Avant / Arrière (m)"] = new Entry("Body Forward / Back (m)", "Corps Avant / Arrière (m)", "体の前後位置 (m)", "Körper Vor/Zurück (m)", "Cuerpo Adel/Atrás (m)", "몸통 앞/뒤 (m)"),
+            ["Suivi corps entier (Full Body)"] = new Entry("Full-Body Tracking (FBT)", "Suivi corps entier (Full Body)", "フルトラッキング (FBT)", "Full-Body-Tracking (FBT)", "Cuerpo Completo (Full Body)", "풀바디 트래킹 (FBT)"),
             ["Animation de marche"] = new Entry("Leg Walk Animation", "Animation de marche", "脚の歩行アニメ", "Laufanimation", "Animación de caminata", "다리 걷기 애니메이션"),
             ["Bras adaptatifs (collés sabres)"] = new Entry("Dynamic Arm Reach (Sabers)", "Bras adaptatifs (collés sabres)", "腕の自動伸縮 (セイバー追従)", "Dynamische Armlänge", "Alcance dinámico brazos", "팔 길이 자동 조절"),
             ["Aligner paume sur sabre"] = new Entry("Align Palm to Saber", "Aligner paume sur sabre", "手のひらを柄に合わせる", "Handfläche am Saber", "Alinear palma al sable", "손바닥 세이버 정렬"),

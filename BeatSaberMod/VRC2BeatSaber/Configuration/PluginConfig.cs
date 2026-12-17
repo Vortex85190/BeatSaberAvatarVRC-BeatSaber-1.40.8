@@ -45,6 +45,7 @@ namespace VRC2BeatSaber.Configuration
         public virtual float FingerGripStrength { get; set; } = 0.90f;
         public virtual bool EnableDynamicArmStretch { get; set; } = true;
         public virtual bool EnableWalkAnimation { get; set; } = true;
+        public virtual bool EnableFullBodyTracking { get; set; } = false;
 
         // Microphone LipSync (mouth moves when talking!)
         public virtual bool EnableLipSync { get; set; } = true;

@@ -20,6 +20,7 @@
 
     <toggle-setting text="Bouche micro (LipSync)" value="EnableLipSync" apply-on-change="true" />
     <toggle-setting text="PhysBones corps entier" value="EnablePhysBones" apply-on-change="true" />
+    <toggle-setting text="Suivi corps entier (Full Body)" value="EnableFullBodyTracking" apply-on-change="true" />
     <toggle-setting text="Auto-désactiver CustomAvatars" value="AutoToggleCustomAvatars" apply-on-change="true" />
     <toggle-setting text="Masquer tête en 1ère pers." value="HideHeadInFirstPerson" apply-on-change="true" />
     <toggle-setting text="Miroir 3D (Menu)" value="ShowMenuMirrorPreview" apply-on-change="true" />

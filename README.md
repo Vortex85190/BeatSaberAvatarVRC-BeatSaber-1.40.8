@@ -38,7 +38,7 @@ Bring **any VRChat avatar** (anime / Booth, human, furry, dragon, angel / demon 
    - **SiraUtil** (`>= 3.1.0`)
    - **BeatSaberMarkupLanguage (BSML)** (`>= 1.11.0`)
    - *(Optional recommended: **Camera2** if you stream/record in 3rd person!)*
-3. Go to [**Releases (Latest)**](https://github.com/Vortex85190/BeatSaberAvatarVRC-BeatSaber-1.40.8/releases/latest) and download **`VRC2BeatSaber-1.2.3-bs1.40.8.zip`**.
+3. Go to [**Releases (Latest)**](https://github.com/Vortex85190/BeatSaberAvatarVRC-BeatSaber-1.40.8/releases/latest) and download **`VRC2BeatSaber-1.2.4-bs1.40.8.zip`**.
 4. **Drag & drop the `.zip` file directly onto BSManager!**
    - BSManager automatically extracts `Plugins/VRC2BeatSaber.dll` into the right folder. *(No manual copying needed!)*
 
@@ -47,7 +47,7 @@ Bring **any VRChat avatar** (anime / Booth, human, furry, dragon, angel / demon 
 ### Step 2 — Export Your VRChat Avatar from Unity (3 minutes)
 > **Safe & non-destructive:** The exporter makes a temporary copy during export and **never modifies** your original VRChat avatar or project.
 
-1. From [**Releases (Latest)**](https://github.com/Vortex85190/BeatSaberAvatarVRC-BeatSaber-1.40.8/releases/latest), download **`VRC2BeatSaber-UnityExporter-1.2.3.zip`** and **unzip it** somewhere on your PC (e.g., `Documents\VRC2BeatSaber\`).
+1. From [**Releases (Latest)**](https://github.com/Vortex85190/BeatSaberAvatarVRC-BeatSaber-1.40.8/releases/latest), download **`VRC2BeatSaber-UnityExporter-1.2.4.zip`** and **unzip it** somewhere on your PC (e.g., `Documents\VRC2BeatSaber\`).
 2. Open your VRChat avatar project in **Unity `2022.3.22f1`** and open the scene containing your avatar.
 3. In the top menu bar, click **`Window` → `Package Manager`**.
 4. Click the **`+`** button (top-left of Package Manager) → **`Add package from disk...`**.
@@ -156,9 +156,16 @@ Bring **any VRChat avatar** (anime / Booth, human, furry, dragon, angel / demon 
 
 ---
 
+### Camera2 Support (Per-Camera Avatar Toggle)
+VRC2BeatSaber natively uses Beat Saber's standard **`Avatar` layer (`10`)** and respects **Camera2's `Visible Objects → Avatar`** option on every camera individually (zero extra setup required):
+- **`Hidden`**: Completely hides the avatar on that specific Camera2 camera (while keeping it visible on other cameras, your VR headset, and the 3D Mirror).
+- **`Visible`**: Shows the full avatar with head on **3rd-Person / Positionable** cameras, and a clean headless 1st-person body on **FirstPerson** cameras.
+- **`ForceVisibleInFP`**: Forces the **full avatar including head & LipSync** on a `FirstPerson` camera (ideal for close-up **Facecam** views!).
+
 ### Troubleshooting (FAQ)
 - **My avatar isn't in the list:** Make sure the `.vrcbs` file is inside `<Your Beat Saber 1.40.8>\VrcAvatars\` and click **Reload List**.
 - **My head/hair blocks my VR view:** In Tab 4, make sure **`Hide Head 1st Person (Cam2 OK)`** is enabled.
+- **How do I show or hide my avatar on a specific Camera2 camera?** Open **Camera2** settings → select your camera → **`Visible Objects` → `Avatar`** → pick **`Hidden`**, **`Visible`**, or **`ForceVisibleInFP`** (for a Facecam showing your head). Changes apply live immediately!
 - **CustomAvatars conflicts with my avatar:** Leave **`Auto-disable CustomAvatars`** ON in Tab 1.
 - **I don't see the Wing (or Tail) sliders in Tab 4:** Open Tab 1 (`Avatars`) — they are automatically hidden when an avatar has no wings/tail, and you can toggle **`Avatar Has Wings`** / **`Avatar Has Tail`** ON/OFF anytime!
 - **AudioLink doesn't glow much:** In Tab 4, enable **AudioLink**, raise **AudioLink Intensity** (`1.5–2.5`), and click **`Test AudioLink (Menu)`** in front of the 3D Mirror.
@@ -195,7 +202,7 @@ Importe **n'importe quel avatar VRChat** (anime / Booth, humain, furry, dragon, 
    - **SiraUtil** (`>= 3.1.0`)
    - **BeatSaberMarkupLanguage (BSML)** (`>= 1.11.0`)
    - *(Optionnel recommandé : **Camera2** si tu filmes ou streames en 3ème personne !)*
-3. Va dans [**Releases (Dernière version)**](https://github.com/Vortex85190/BeatSaberAvatarVRC-BeatSaber-1.40.8/releases/latest) et télécharge **`VRC2BeatSaber-1.2.3-bs1.40.8.zip`**.
+3. Va dans [**Releases (Dernière version)**](https://github.com/Vortex85190/BeatSaberAvatarVRC-BeatSaber-1.40.8/releases/latest) et télécharge **`VRC2BeatSaber-1.2.4-bs1.40.8.zip`**.
 4. **Glisse-dépose directement le fichier `.zip` sur la fenêtre de BSManager !**
    - BSManager installe automatiquement `Plugins/VRC2BeatSaber.dll` au bon endroit. *(Aucune copie manuelle à faire !)*
 
@@ -204,7 +211,7 @@ Importe **n'importe quel avatar VRChat** (anime / Booth, humain, furry, dragon, 
 ### Étape 2 — Exporter ton avatar VRChat depuis Unity (3 minutes)
 > **100% sûr :** L'exporteur travaille sur une copie temporaire et **ne modifie jamais** ton avatar VRChat ni ton projet d'origine.
 
-1. Depuis [**Releases (Dernière version)**](https://github.com/Vortex85190/BeatSaberAvatarVRC-BeatSaber-1.40.8/releases/latest), télécharge **`VRC2BeatSaber-UnityExporter-1.2.3.zip`** et **décompresse-le** dans un dossier de ton PC (ex. `Documents\VRC2BeatSaber\`).
+1. Depuis [**Releases (Dernière version)**](https://github.com/Vortex85190/BeatSaberAvatarVRC-BeatSaber-1.40.8/releases/latest), télécharge **`VRC2BeatSaber-UnityExporter-1.2.4.zip`** et **décompresse-le** dans un dossier de ton PC (ex. `Documents\VRC2BeatSaber\`).
 2. Ouvre ton projet d'avatar VRChat dans **Unity `2022.3.22f1`** puis ouvre la scène où se trouve ton avatar.
 3. Dans la barre en haut d'Unity, clique sur **`Window` → `Package Manager`**.
 4. Clique sur le bouton **`+`** (en haut à gauche du Package Manager) → **`Add package from disk...`**.
@@ -313,9 +320,16 @@ Importe **n'importe quel avatar VRChat** (anime / Booth, humain, furry, dragon, 
 
 ---
 
+### Support natif de Camera2 (Activer / Désactiver l'avatar par caméra)
+VRC2BeatSaber utilise nativement la couche **`Avatar` (`10`)** standard de Beat Saber et respecte l'option **`Visible Objects → Avatar`** de **Camera2** pour chaque caméra indépendamment (aucun réglage supplémentaire requis) :
+- **`Hidden`** : Masque complètement ton avatar sur cette caméra Camera2 précise (tout en le gardant visible sur tes autres caméras, dans ton casque VR et dans le Miroir 3D).
+- **`Visible`** : Affiche l'avatar complet avec la tête sur les caméras **3ème personne / Positionable**, et le corps propre sans tête sur les caméras **1ère personne (`FirstPerson`)**.
+- **`ForceVisibleInFP`** : Force l'affichage de **l'avatar complet avec la tête et le LipSync** même sur une caméra `FirstPerson` (idéal pour une **Facecam** proche du visage !).
+
 ### Dépannage rapide (FAQ)
 - **Mon avatar n'apparaît pas dans la liste :** Vérifie que ton `.vrcbs` est bien dans `<Ton Beat Saber 1.40.8>\VrcAvatars\` puis clique sur **Recharger la liste**.
 - **Je vois l'intérieur de ma tête en VR :** Vérifie que **`Masquer tête 1ère pers. (Camera2)`** est activé dans l'onglet 4.
+- **Comment activer ou désactiver mon avatar sur une caméra Camera2 ?** Ouvre les réglages **Camera2** → choisis ta caméra → **`Visible Objects` → `Avatar`** → sélectionne **`Hidden`** (masqué), **`Visible`** (visible), ou **`ForceVisibleInFP`** (tête visible sur Facecam). L'effet est instantané !
 - **J'ai déjà CustomAvatars installé :** Laisse **`Auto-désactiver CustomAvatars`** activé dans l'onglet 1.
 - **Je ne vois pas les réglages d'Ailes (ou de Queue) dans l'onglet 4 :** C'est normal ! Ils sont masqués automatiquement quand ton avatar n'en possède pas — tu peux les activer/désactiver manuellement dans l'onglet 1 (**`Avatar avec Ailes`** / **`Avatar avec Queue`**).
 - **L'AudioLink est trop discret :** Dans l'onglet 4, active **AudioLink**, monte **Intensité AudioLink** (`1.5–2.5`) et clique sur **`Test AudioLink (Menu)`** devant le Miroir 3D.
@@ -340,12 +354,12 @@ Importe **n'importe quel avatar VRChat** (anime / Booth, humain, furry, dragon, 
 
 ### ステップ 1 — Beat Saber へ Mod を導入 (1分)
 1. **BSManager** で **Beat Saber `1.40.8`** を開き、必須 Mod 3 つ（**BSIPA** `>= 4.3.0`、**SiraUtil** `>= 3.1.0`、**BSML** `>= 1.11.0`）を導入します（3人称撮影には **Camera2** 推奨）。
-2. [**Releases (最新版)**](https://github.com/Vortex85190/BeatSaberAvatarVRC-BeatSaber-1.40.8/releases/latest) から **`VRC2BeatSaber-1.2.3-bs1.40.8.zip`** をダウンロードし、**そのまま BSManager にドラッグ＆ドロップ！**（自動で `Plugins/VRC2BeatSaber.dll` に配置されます）
+2. [**Releases (最新版)**](https://github.com/Vortex85190/BeatSaberAvatarVRC-BeatSaber-1.40.8/releases/latest) から **`VRC2BeatSaber-1.2.4-bs1.40.8.zip`** をダウンロードし、**そのまま BSManager にドラッグ＆ドロップ！**（自動で `Plugins/VRC2BeatSaber.dll` に配置されます）
 
 ### ステップ 2 — Unity からアバターを書き出し (3分)
 > 元の VRChat プロジェクトは一切変更しません（一時コピーで非破壊出力）。
 
-1. [**Releases**](https://github.com/Vortex85190/BeatSaberAvatarVRC-BeatSaber-1.40.8/releases/latest) から **`VRC2BeatSaber-UnityExporter-1.2.3.zip`** をダウンロードして解凍します。
+1. [**Releases**](https://github.com/Vortex85190/BeatSaberAvatarVRC-BeatSaber-1.40.8/releases/latest) から **`VRC2BeatSaber-UnityExporter-1.2.4.zip`** をダウンロードして解凍します。
 2. **Unity `2022.3.22f1`** でプロジェクトを開き、**`Window` → `Package Manager` → 左上 `+` → `Add package from disk...`** から `com.vrc2beatsaber.exporter/package.json` を開きます。
 3. **`Tools` → `VRC to Beat Saber Optimizer`** を開き、Hierarchy からアバターをドラッグ → **Analyze** → `<Beat Saber>\VrcAvatars\` に `.vrcbs` を書き出します。
 
@@ -375,7 +389,7 @@ Beat Saber 起動 → 左メニュー **Mods → `VRC Avatar`** を開きます�
   - `全身 PhysBones`・`強度`・`重力`・`コライダー`: 耳・髪・尻尾・翼・衣装のリアルタイム物理。
   - **尻尾** *(「尻尾あり」ON時のみ表示)*: `床コリジョン`・`高さ`・`向き`・`自動揺れ`・`速度`・`左右/上下振れ幅`・`尻尾リセット`。
   - **翼** *(「翼あり」ON時のみ表示)*: `開き (-畳/+開)`・`高さ`・`自動羽ばたき`・`速度`・`幅`・`翼リセット`。
-  - **映像・AudioLink・カメラ**: `アバター・鏡の品質` (`Basse`/`Moyenne`/`Haute`/`Ultra`)、`AudioLink (楽曲連動)`・`強度`・`AudioLink テスト`（メニュー内 128 BPM テスト）、`一人称で体を表示`・`一人称で頭非表示 (Cam2表示)`・`メニューで表示`・`Toon明るさ`・`Beat Saber ブルーム`。
+  - **映像・AudioLink・カメラ**: `アバター・鏡の品質` (`Basse`/`Moyenne`/`Haute`/`Ultra`)、`AudioLink (楽曲連動)`・`強度`・`AudioLink テスト`（メニュー内 128 BPM テスト）、`一人称で体を表示`・`一人称で頭非表示 (Cam2表示)`・`メニューで表示`・`Toon明るさ`・`Beat Saber ブルーム`。**Camera2 対応**: 各カメラの `Visible Objects → Avatar`（`Hidden` / `Visible` / `ForceVisibleInFP` 顔カメラ）にネイティブ連動します。
 
 </details>
 
@@ -394,10 +408,10 @@ Nutze **jeden VRChat-Humanoid-Avatar** (Anime/Booth, Mensch, Furry, Drache, Enge
 
 ### Schritt 1 — Mod installieren (1 Minute)
 1. Installiere in **BSManager** (`1.40.8`): **BSIPA** (`>= 4.3.0`), **SiraUtil** (`>= 3.1.0`), **BSML** (`>= 1.11.0`) *(optional: **Camera2**)*.
-2. Lade **`VRC2BeatSaber-1.2.3-bs1.40.8.zip`** aus [**Releases**](https://github.com/Vortex85190/BeatSaberAvatarVRC-BeatSaber-1.40.8/releases/latest) herunter und **ziehe die `.zip` direkt auf BSManager**.
+2. Lade **`VRC2BeatSaber-1.2.4-bs1.40.8.zip`** aus [**Releases**](https://github.com/Vortex85190/BeatSaberAvatarVRC-BeatSaber-1.40.8/releases/latest) herunter und **ziehe die `.zip` direkt auf BSManager**.
 
 ### Schritt 2 — Avatar aus Unity exportieren (3 Minuten)
-1. Lade **`VRC2BeatSaber-UnityExporter-1.2.3.zip`** herunter und entpacke es.
+1. Lade **`VRC2BeatSaber-UnityExporter-1.2.4.zip`** herunter und entpacke es.
 2. Öffne dein Projekt in **Unity `2022.3.22f1`** → **`Window` → `Package Manager` → `+` → `Add package from disk...`** → `com.vrc2beatsaber.exporter/package.json`.
 3. Öffne **`Tools` → `VRC to Beat Saber Optimizer`**, ziehe deinen Avatar hinein → **Analyze** → exportiere `.vrcbs` in `<Beat Saber>\VrcAvatars\` *(Originalprojekt bleibt unangetastet)*.
 
@@ -410,7 +424,7 @@ Starte Beat Saber → links **Mods → `VRC Avatar`** *(erkennt Deutsch automati
 - **Tab 1 — `Avatare`**: `VRC2BeatSaber aktivieren`, `Sprache` (`Auto` oder 6 Sprachen), `Im VR-Headset sichtbar` (blendet Avatar nur im Headset aus, Camera2 bleibt sichtbar), `CustomAvatars auto-aus`, `Avatar (.vrcbs)`, `Avatar mit Schweif` & `Avatar mit Flügeln` *(automatisch erkannt; blendet ungenutzte Regler in Tab 4 aus und lässt sich jederzeit umschalten)*, `Liste neu laden`, `3D-Spiegel (Menü)`.
 - **Tab 2 — `Kalibrierung`**: Starte immer mit **`T-Pose kalibrieren (4s)`** (gerade stehen, Arme weit ausbreiten) oder `Reset`. `Kalibrierungsmodus` (`Auto`/`Manuel`), `Globale Größe`, `Armlänge` *(skaliert nur die Länge ohne dickere Arme!)*, `Boden-Offset`, `Körper Vor/Zurück`, `Laufanimation`, `Dynamische Armlänge` *(streckt Arme rein axial ohne Verdickung)*, `Handfläche am Saber`, `Hände schließen`, `Fingergriff-Stärke`, sowie Feinjustierung `Hände Vor/Zurück/Hoch/Runter/Seite` & `Handgelenk-Roll/Pitch`.
 - **Tab 3 — `Stimme & Gesicht`**: `Mikrofon-LipSync`, `Mikrofon`, `Mikrofon-Empfindl.`, `Rauschunterdrückung` *(so hoch stellen, dass im Stillen keine Balken ausschlagen)*, `Mikros neu laden`, `Auto-Blinzeln`.
-- **Tab 4 — `PhysBones & Grafik`**: `Ganzkörper-PhysBones`, `Intensität`, `Schwerkraft`, `Collider`. **Schweif** *(nur sichtbar wenn aktiv)*: `Bodenkollision`, `Höhe`, `Richtung`, `Auto-Wedeln`, `Tempo`, `L/R`, `Auf/Ab`. **Flügel** *(nur sichtbar wenn aktiv)*: `Öffnung`, `Höhe`, `Auto-Flügelschlag`, `Tempo`, `Amplitude`. **Grafik & Kameras**: `Avatar- & Spiegelqualität` (`Basse`/`Moyenne`/`Haute`/`Ultra`), `AudioLink` + `Intensität` + `AudioLink testen` (128 BPM Menü-Test), `In 1st-Person sichtbar`, `Kopf 1st-P aus (Cam2 an)`, `Im Menü anzeigen`, `Toon-Helligkeit`, `Beat Saber Bloom`.
+- **Tab 4 — `PhysBones & Grafik`**: `Ganzkörper-PhysBones`, `Intensität`, `Schwerkraft`, `Collider`. **Schweif** *(nur sichtbar wenn aktiv)*: `Bodenkollision`, `Höhe`, `Richtung`, `Auto-Wedeln`, `Tempo`, `L/R`, `Auf/Ab`. **Flügel** *(nur sichtbar wenn aktiv)*: `Öffnung`, `Höhe`, `Auto-Flügelschlag`, `Tempo`, `Amplitude`. **Grafik & Kameras**: `Avatar- & Spiegelqualität` (`Basse`/`Moyenne`/`Haute`/`Ultra`), `AudioLink` + `Intensität` + `AudioLink testen` (128 BPM Menü-Test), `In 1st-Person sichtbar`, `Kopf 1st-P aus (Cam2 an)`, `Im Menü anzeigen`, `Toon-Helligkeit`, `Beat Saber Bloom`. **Camera2-Option**: Unterstützt `Visible Objects → Avatar` (`Hidden` / `Visible` / `ForceVisibleInFP` für Facecam) nativ pro Kamera.
 
 </details>
 
@@ -429,10 +443,10 @@ Usa **cualquier avatar VRChat Humanoid** (anime/Booth, humano, furry, dragón, �
 
 ### Paso 1 — Instalar el Mod (1 minuto)
 1. En **BSManager** (`1.40.8`), instala **BSIPA** (`>= 4.3.0`), **SiraUtil** (`>= 3.1.0`) y **BSML** (`>= 1.11.0`) *(opcional: **Camera2**)*.
-2. Descarga **`VRC2BeatSaber-1.2.3-bs1.40.8.zip`** desde [**Releases**](https://github.com/Vortex85190/BeatSaberAvatarVRC-BeatSaber-1.40.8/releases/latest) y **arrastra el `.zip` directamente sobre BSManager**.
+2. Descarga **`VRC2BeatSaber-1.2.4-bs1.40.8.zip`** desde [**Releases**](https://github.com/Vortex85190/BeatSaberAvatarVRC-BeatSaber-1.40.8/releases/latest) y **arrastra el `.zip` directamente sobre BSManager**.
 
 ### Paso 2 — Exportar tu avatar desde Unity (3 minutos)
-1. Descarga y descomprime **`VRC2BeatSaber-UnityExporter-1.2.3.zip`**.
+1. Descarga y descomprime **`VRC2BeatSaber-UnityExporter-1.2.4.zip`**.
 2. Abre tu proyecto en **Unity `2022.3.22f1`** → **`Window` → `Package Manager` → `+` → `Add package from disk...`** → `com.vrc2beatsaber.exporter/package.json`.
 3. Abre **`Tools` → `VRC to Beat Saber Optimizer`**, arrastra tu avatar → **Analyze** → exporta `.vrcbs` en `<Beat Saber>\VrcAvatars\` *(nunca modifica tu proyecto original)*.
 
@@ -445,7 +459,7 @@ Abre Beat Saber → menú izquierdo **Mods → `VRC Avatar`** *(detecta español
 - **Pestaña 1 — `Avatares`**: `Activar VRC2BeatSaber`, `Idioma` (`Auto` o 6 idiomas), `Visible en visor VR` (oculta el avatar en tu visor manteniendo Camera2 y Espejo 3D), `Auto-apagar CustomAvatars`, `Avatar (.vrcbs)`, `Avatar con Cola` y `Avatar con Alas` *(detectados automáticamente; ocultan los controles no usados en la pestaña 4)*, `Recargar lista`, `Espejo 3D (Menú)`.
 - **Pestaña 2 — `Calibración`**: Empieza siempre con **`Calibrar T-Pose (4s)`** (de pie, brazos extendidos en T) o `Reset`. `Modo de calibración` (`Auto`/`Manuel`), `Escala de altura`, `Longitud de brazos` *(estira solo el largo sin engrosar el brazo)*, `Desfase suelo`, `Cuerpo Adel/Atrás`, `Animación de caminata`, `Alcance dinámico brazos` *(alarga el brazo axialmente sin engrosarlo)*, `Alinear palma al sable`, `Cerrar manos en sables`, `Fuerza de agarre`, y ajustes finos `Manos Adel/Atrás/Arriba/Abajo/Lateral` y `Muñecas Roll/Pitch`.
 - **Pestaña 3 — `Voz y Rostro`**: `LipSync micrófono`, `Micrófono`, `Sensibilidad micro`, `Umbral de ruido` *(súbelo en silencio hasta que el medidor no se mueva con ruido ambiente)*, `Actualizar micros`, `Parpadeo automático`.
-- **Pestaña 4 — `PhysBones & Visual`**: `PhysBones completos`, `Intensidad`, `Gravedad`, `Colliders`. **Cola** *(solo visible si está activada)*: `Colisión suelo`, `Altura`, `Dirección`, `Ondulación auto`, `Velocidad`, `Balanceo Izq/Der` y `Arr/Abj`. **Alas** *(solo visible si está activada)*: `Apertura`, `Altura`, `Aleteo auto`, `Velocidad`, `Amplitud`. **Visual y Cámaras**: `Calidad Avatar y Espejo`, `AudioLink` + `Intensidad` + `Probar AudioLink` (prueba 128 BPM en menú), `Visible en 1ª persona`, `Ocultar cabeza 1ªP (Cam2)`, `Mostrar en menú`, `Brillo shader Toon`, `Bloom Beat Saber`.
+- **Pestaña 4 — `PhysBones & Visual`**: `PhysBones completos`, `Intensidad`, `Gravedad`, `Colliders`. **Cola** *(solo visible si está activada)*: `Colisión suelo`, `Altura`, `Dirección`, `Ondulación auto`, `Velocidad`, `Balanceo Izq/Der` y `Arr/Abj`. **Alas** *(solo visible si está activada)*: `Apertura`, `Altura`, `Aleteo auto`, `Velocidad`, `Amplitud`. **Visual y Cámaras**: `Calidad Avatar y Espejo`, `AudioLink` + `Intensidad` + `Probar AudioLink` (prueba 128 BPM en menú), `Visible en 1ª persona`, `Ocultar cabeza 1ªP (Cam2)`, `Mostrar en menú`, `Brillo shader Toon`, `Bloom Beat Saber`. **Camera2 nativo**: Respeta `Visible Objects → Avatar` (`Hidden` / `Visible` / `ForceVisibleInFP` para Facecam) por cámara en tiempo real.
 
 </details>
 
@@ -464,10 +478,10 @@ Abre Beat Saber → menú izquierdo **Mods → `VRC Avatar`** *(detecta español
 
 ### 1단계 — 모드 설치 (1분)
 1. **BSManager**(`1.40.8`)에서 **BSIPA** (`>= 4.3.0`), **SiraUtil** (`>= 3.1.0`), **BSML** (`>= 1.11.0`)을 설치합니다 *(선택: **Camera2**)*.
-2. [**Releases**](https://github.com/Vortex85190/BeatSaberAvatarVRC-BeatSaber-1.40.8/releases/latest)에서 **`VRC2BeatSaber-1.2.3-bs1.40.8.zip`**을 다운로드해 **BSManager 창에 드래그 앤 드롭**하세요.
+2. [**Releases**](https://github.com/Vortex85190/BeatSaberAvatarVRC-BeatSaber-1.40.8/releases/latest)에서 **`VRC2BeatSaber-1.2.4-bs1.40.8.zip`**을 다운로드해 **BSManager 창에 드래그 앤 드롭**하세요.
 
 ### 2단계 — Unity에서 아바타 내보내기 (3분)
-1. **`VRC2BeatSaber-UnityExporter-1.2.3.zip`**을 다운로드하고 압축을 풉니다.
+1. **`VRC2BeatSaber-UnityExporter-1.2.4.zip`**을 다운로드하고 압축을 풉니다.
 2. **Unity `2022.3.22f1`**에서 **`Window` → `Package Manager` → `+` → `Add package from disk...`** → `com.vrc2beatsaber.exporter/package.json`을 선택합니다.
 3. **`Tools` → `VRC to Beat Saber Optimizer`**에서 아바타 드래그 → **Analyze** → `<Beat Saber>\VrcAvatars\`로 `.vrcbs`를 내보냅니다 *(원본 프로젝트는 절대 수정되지 않습니다)*.
 
@@ -480,7 +494,7 @@ Beat Saber 실행 → 왼쪽 메뉴 **Mods → `VRC Avatar`** *(한국어 자동
 - **탭 1 — `아바타`**: `VRC2BeatSaber 활성화`, `언어 (Language)`, `VR 헤드셋에서 표시` (VR 시야에서만 숨기고 Camera2/3D 거울은 유지), `CustomAvatars 자동 끄기`, `아바타 (.vrcbs)`, `꼬리 있는 아바타` / `날개 있는 아바타` *(자동 감지; 없는 아바타는 탭 4의 해당 설정을 자동 숨김)*, `목록 새로고침`, `3D 거울 (메뉴)`.
 - **탭 2 — `보정`**: 먼저 **`T포즈 자동 보정 (4초)`**를 누르고 4초 동안 양팔을 벌리고 서세요 (`초기화`로 리셋 가능). `보정 모드` (`Auto`/`Manuel`), `전체 키 배율`, `팔 길이 배율` *(팔 굵기를 두껍게 하지 않고 길이만 조절)*, `바닥 높이`, `몸통 앞/뒤`, `다리 걷기 애니메이션`, `팔 길이 자동 조절` *(팔이 굵어지지 않고 축 방향으로만 연장)*, `손바닥 세이버 정렬`, `세이버 손 쥐기`, `손가락 쥐기 강도`, `손 앞/뒤・위/아래・좌/우`, `손목 Roll/Pitch`.
 - **탭 3 — `음성・표정`**: `마이크 립싱크`, `마이크`, `마이크 감도`, `노이즈 게이트` *(조용할 때 게이지가 안 움직이도록 조절)*, `마이크 새로고침`, `자동 눈 깜빡임`.
-- **탭 4 — `물리・그래픽`**: `전신 PhysBones`, `강도`, `중력`, `콜라이더`. **꼬리** *(꼬리 ON 시 표시)*: `바닥 충돌`, `높이`, `방향`, `자동 흔들기`, `속도`, `좌/우・위/아래 폭`. **날개** *(날개 ON 시 표시)*: `펼침`, `높이`, `자동 날갯짓`, `속도`, `폭`. **그래픽・카메라**: `아바타・거울 품질`, `AudioLink` + `강도` + `AudioLink 테스트` (메뉴 128 BPM 테스트), `1인칭 몸 표시`, `1인칭 머리 숨김 (Cam2 표시)`, `메뉴에서 표시`, `툰 셰이더 밝기`, `Beat Saber 블룸`.
+- **탭 4 — `물리・그래픽`**: `전신 PhysBones`, `강도`, `중력`, `콜라이더`. **꼬리** *(꼬리 ON 시 표시)*: `바닥 충돌`, `높이`, `방향`, `자동 흔들기`, `속도`, `좌/우・위/아래 폭`. **날개** *(날개 ON 시 표시)*: `펼침`, `높이`, `자동 날갯짓`, `속도`, `폭`. **그래픽・카메라**: `아바타・거울 품질`, `AudioLink` + `강도` + `AudioLink 테스트` (메뉴 128 BPM 테스트), `1인칭 몸 표시`, `1인칭 머리 숨김 (Cam2 표시)`, `메뉴에서 표시`, `툰 셰이더 밝기`, `Beat Saber 블룸`. **Camera2 네이티브 연동**: 각 카메라의 `Visible Objects → Avatar` (`Hidden` / `Visible` / `ForceVisibleInFP` 페이스캠) 설정을 실시간으로 따릅니다.
 
 </details>
 
