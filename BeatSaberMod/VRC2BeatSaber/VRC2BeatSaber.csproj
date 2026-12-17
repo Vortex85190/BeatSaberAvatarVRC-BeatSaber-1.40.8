@@ -1,6 +1,8 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
-    <TargetFramework>net472</TargetFramework>
+    <BeatSaberGameVersion Condition="'$(BeatSaberGameVersion)' == ''">1.40.8</BeatSaberGameVersion>
+    <TargetFramework Condition="'$(BeatSaberGameVersion)' == '1.47.0'">netstandard2.1</TargetFramework>
+    <TargetFramework Condition="'$(BeatSaberGameVersion)' != '1.47.0'">net472</TargetFramework>
     <OutputType>Library</OutputType>
     <RootNamespace>VRC2BeatSaber</RootNamespace>
     <AssemblyName>VRC2BeatSaber</AssemblyName>
@@ -12,7 +14,12 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <EmbeddedResource Include="manifest.json" />
+    <EmbeddedResource Include="manifest.json" Condition="'$(BeatSaberGameVersion)' != '1.47.0'">
+      <LogicalName>VRC2BeatSaber.manifest.json</LogicalName>
+    </EmbeddedResource>
+    <EmbeddedResource Include="manifest.1.47.0.json" Condition="'$(BeatSaberGameVersion)' == '1.47.0'">
+      <LogicalName>VRC2BeatSaber.manifest.json</LogicalName>
+    </EmbeddedResource>
     <EmbeddedResource Include="UI\VrcAvatarTab.bsml" />
     <EmbeddedResource Include="UI\VrcAvatarMainView.bsml" />
   </ItemGroup>
@@ -24,11 +31,13 @@
       <Private>false</Private>
     </Reference>
     <Reference Include="SiraUtil">
-      <HintPath>$(BeatSaberDir)\Plugins\SiraUtil.dll</HintPath>
+      <HintPath Condition="Exists('$(BeatSaberDir)\Plugins\SiraUtil.dll')">$(BeatSaberDir)\Plugins\SiraUtil.dll</HintPath>
+      <HintPath Condition="!Exists('$(BeatSaberDir)\Plugins\SiraUtil.dll')">$(BeatSaberDir)\IPA\Pending\Plugins\SiraUtil.dll</HintPath>
       <Private>false</Private>
     </Reference>
     <Reference Include="BSML">
-      <HintPath>$(BeatSaberDir)\Plugins\BSML.dll</HintPath>
+      <HintPath Condition="Exists('$(BeatSaberDir)\Plugins\BSML.dll')">$(BeatSaberDir)\Plugins\BSML.dll</HintPath>
+      <HintPath Condition="!Exists('$(BeatSaberDir)\Plugins\BSML.dll')">$(BeatSaberDir)\IPA\Pending\Plugins\BSML.dll</HintPath>
       <Private>false</Private>
     </Reference>
     <Reference Include="Zenject">

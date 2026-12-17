@@ -2,6 +2,7 @@ using System;
 using System.Collections;
 using System.Collections.Generic;
 using UnityEngine;
+using UnityEngine.Rendering;
 using UnityEngine.XR;
 using VRC2BeatSaber.Configuration;
 using VRC2BeatSaber.Localization;
@@ -170,17 +171,46 @@ namespace VRC2BeatSaber.IK
             ApplyQualitySettings();
         }
 
+        private bool _usingSrp;
+
         private void OnEnable()
         {
-            Camera.onPreCull += OnCameraPreCull;
-            Camera.onPostRender += OnCameraPostRender;
+            _usingSrp = GraphicsSettings.currentRenderPipeline != null;
+            if (_usingSrp)
+            {
+                RenderPipelineManager.beginCameraRendering += OnSrpBeginCameraRendering;
+                RenderPipelineManager.endCameraRendering += OnSrpEndCameraRendering;
+            }
+            else
+            {
+                Camera.onPreCull += OnCameraPreCull;
+                Camera.onPostRender += OnCameraPostRender;
+            }
         }
 
         private void OnDisable()
         {
-            Camera.onPreCull -= OnCameraPreCull;
-            Camera.onPostRender -= OnCameraPostRender;
+            if (_usingSrp)
+            {
+                RenderPipelineManager.beginCameraRendering -= OnSrpBeginCameraRendering;
+                RenderPipelineManager.endCameraRendering -= OnSrpEndCameraRendering;
+            }
+            else
+            {
+                Camera.onPreCull -= OnCameraPreCull;
+                Camera.onPostRender -= OnCameraPostRender;
+            }
             RestoreHeadAfterCamera();
+        }
+
+        private void OnSrpBeginCameraRendering(ScriptableRenderContext context, Camera cam)
+        {
+            OnCameraPreCull(cam);
+        }
+
+        private void OnSrpEndCameraRendering(ScriptableRenderContext context, Camera cam)
+        {
+            OnCameraPostRender(cam);
         }
 
         private void OnDestroy()

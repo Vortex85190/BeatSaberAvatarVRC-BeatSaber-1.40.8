@@ -9,7 +9,8 @@ Add-Type -AssemblyName System.IO.Compression
 Add-Type -AssemblyName System.IO.Compression.FileSystem
 
 $repoRoot = Split-Path -Parent $PSScriptRoot
-$dllPath = Join-Path $repoRoot "BeatSaberMod\VRC2BeatSaber\bin\Release\net472\VRC2BeatSaber.dll"
+$tfm = if ($GameVersion -eq "1.47.0") { "netstandard2.1" } else { "net472" }
+$dllPath = Join-Path $repoRoot "BeatSaberMod\VRC2BeatSaber\bin\Release\$tfm\VRC2BeatSaber.dll"
 $unityPkgDir = Join-Path $repoRoot "UnityPlugin\com.vrc2beatsaber.exporter"
 
 if (-not (Test-Path $dllPath)) {

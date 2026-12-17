@@ -6,6 +6,7 @@ using System.Reflection;
 using IPA.Utilities;
 using Newtonsoft.Json;
 using UnityEngine;
+using UnityEngine.Rendering;
 using VRC2BeatSaber.Audio;
 using VRC2BeatSaber.IK;
 using VRC2BeatSaber.Models;
@@ -459,13 +460,14 @@ namespace VRC2BeatSaber.Avatar
 
         private void VerifyAndRepairShaders(GameObject root)
         {
+            bool isSrp = GraphicsSettings.currentRenderPipeline != null;
             bool needsRepair = false;
             foreach (var r in root.GetComponentsInChildren<Renderer>(true))
             {
                 foreach (var m in r.sharedMaterials)
                 {
                     if (m == null) continue;
-                    if (m.shader == null || !m.shader.isSupported || m.shader.name == "Hidden/InternalErrorShader")
+                    if (NeedsShaderRepair(m, isSrp))
                     {
                         needsRepair = true;
                         break;
@@ -485,7 +487,7 @@ namespace VRC2BeatSaber.Avatar
                 {
                     _log.Info("Réparation automatique des shaders via AssetBundleLoadingTools...");
                     fixMethod.Invoke(null, new object[] { root });
-                    return;
+                    if (!isSrp) return;
                 }
             }
             catch (Exception ex)
@@ -493,20 +495,107 @@ namespace VRC2BeatSaber.Avatar
                 _log.Warn($"ShaderRepair indisponible : {ex.Message}");
             }
 
-            // Ultimate fallback to Beat Saber built-in shader if a material failed to load
-            Shader fallback = Shader.Find("Custom/Glowing") ?? Shader.Find("Standard") ?? Shader.Find("Mobile/Diffuse");
+            // Ultimate fallback shader (URP-aware on Beat Saber 1.47+ / Unity 6, Built-in on 1.40.8)
+            Shader fallback = isSrp
+                ? (Shader.Find("Universal Render Pipeline/Simple Lit")
+                    ?? Shader.Find("Universal Render Pipeline/Lit")
+                    ?? Shader.Find("Universal Render Pipeline/Unlit")
+                    ?? Shader.Find("Custom/Glowing")
+                    ?? Shader.Find("Standard"))
+                : (Shader.Find("Custom/Glowing") ?? Shader.Find("Standard") ?? Shader.Find("Mobile/Diffuse"));
             if (fallback == null) return;
+
+            bool fallbackIsUrp = fallback.name.StartsWith("Universal Render Pipeline/", StringComparison.OrdinalIgnoreCase);
 
             foreach (var r in root.GetComponentsInChildren<Renderer>(true))
             {
                 foreach (var m in r.materials)
                 {
-                    if (m != null && (m.shader == null || !m.shader.isSupported || m.shader.name == "Hidden/InternalErrorShader"))
+                    if (m == null || !NeedsShaderRepair(m, isSrp)) continue;
+
+                    string origShaderName = m.shader != null ? m.shader.name : string.Empty;
+                    Texture mainTex = m.HasProperty("_MainTex") ? m.GetTexture("_MainTex") : null;
+                    Vector2 mainScale = m.HasProperty("_MainTex") ? m.GetTextureScale("_MainTex") : Vector2.one;
+                    Vector2 mainOffset = m.HasProperty("_MainTex") ? m.GetTextureOffset("_MainTex") : Vector2.zero;
+                    Color baseColor = m.HasProperty("_Color") ? m.GetColor("_Color") : Color.white;
+                    Texture bumpMap = m.HasProperty("_BumpMap") ? m.GetTexture("_BumpMap") : null;
+                    float bumpScale = m.HasProperty("_BumpScale") ? m.GetFloat("_BumpScale") : 1f;
+                    Texture emisMap = m.HasProperty("_EmissionMap") ? m.GetTexture("_EmissionMap") : null;
+                    Color emisColor = m.HasProperty("_EmissionColor") ? m.GetColor("_EmissionColor") : Color.black;
+                    bool isTransparent = origShaderName.IndexOf("Transparent", StringComparison.OrdinalIgnoreCase) >= 0 || m.renderQueue >= 3000;
+                    bool isCutout = m.HasProperty("_AlphaCutout") && m.GetFloat("_AlphaCutout") > 0.5f;
+                    float cutoff = m.HasProperty("_Cutoff") ? m.GetFloat("_Cutoff") : 0.5f;
+                    float cull = m.HasProperty("_Cull") ? m.GetFloat("_Cull") : 2f;
+
+                    m.shader = fallback;
+
+                    if (fallbackIsUrp)
                     {
-                        m.shader = fallback;
+                        if (mainTex != null && m.HasProperty("_BaseMap"))
+                        {
+                            m.SetTexture("_BaseMap", mainTex);
+                            m.SetTextureScale("_BaseMap", mainScale);
+                            m.SetTextureOffset("_BaseMap", mainOffset);
+                        }
+                        if (m.HasProperty("_BaseColor")) m.SetColor("_BaseColor", baseColor);
+                        if (m.HasProperty("_Color")) m.SetColor("_Color", baseColor);
+                        if (bumpMap != null && m.HasProperty("_BumpMap"))
+                        {
+                            m.SetTexture("_BumpMap", bumpMap);
+                            if (m.HasProperty("_BumpScale")) m.SetFloat("_BumpScale", bumpScale);
+                            m.EnableKeyword("_NORMALMAP");
+                        }
+                        if (emisMap != null || emisColor.maxColorComponent > 0.001f)
+                        {
+                            if (emisMap != null && m.HasProperty("_EmissionMap")) m.SetTexture("_EmissionMap", emisMap);
+                            if (m.HasProperty("_EmissionColor")) m.SetColor("_EmissionColor", emisColor);
+                            m.EnableKeyword("_EMISSION");
+                        }
+                        if (m.HasProperty("_Cull")) m.SetFloat("_Cull", cull);
+                        if (isTransparent)
+                        {
+                            if (m.HasProperty("_Surface")) m.SetFloat("_Surface", 1f);
+                            if (m.HasProperty("_Blend")) m.SetFloat("_Blend", 0f);
+                            if (m.HasProperty("_SrcBlend")) m.SetFloat("_SrcBlend", (float)BlendMode.SrcAlpha);
+                            if (m.HasProperty("_DstBlend")) m.SetFloat("_DstBlend", (float)BlendMode.OneMinusSrcAlpha);
+                            if (m.HasProperty("_ZWrite")) m.SetFloat("_ZWrite", 0f);
+                            m.EnableKeyword("_SURFACE_TYPE_TRANSPARENT");
+                            m.SetOverrideTag("RenderType", "Transparent");
+                            m.renderQueue = (int)RenderQueue.Transparent;
+                        }
+                        else if (isCutout)
+                        {
+                            if (m.HasProperty("_AlphaClip")) m.SetFloat("_AlphaClip", 1f);
+                            if (m.HasProperty("_Cutoff")) m.SetFloat("_Cutoff", cutoff);
+                            m.EnableKeyword("_ALPHATEST_ON");
+                            m.SetOverrideTag("RenderType", "TransparentCutout");
+                            m.renderQueue = (int)RenderQueue.AlphaTest;
+                        }
                     }
                 }
             }
+        }
+
+        private static bool NeedsShaderRepair(Material m, bool isSrp)
+        {
+            if (m.shader == null || !m.shader.isSupported || m.shader.name == "Hidden/InternalErrorShader")
+                return true;
+            if (!isSrp)
+                return false;
+
+            // Under Unity 6 URP (Beat Saber 1.47+), legacy Built-in ForwardBase-only shaders
+            // (including Unity 2022 exported VRCBS/BeatSaberToon bundles) are skipped by URP.
+            string n = m.shader.name;
+            if (n.StartsWith("Universal Render Pipeline/", StringComparison.OrdinalIgnoreCase)
+                || n.StartsWith("Shader Graphs/", StringComparison.OrdinalIgnoreCase)
+                || n.StartsWith("Custom/", StringComparison.OrdinalIgnoreCase))
+            {
+                return false;
+            }
+            return n.StartsWith("VRCBS/", StringComparison.OrdinalIgnoreCase)
+                || n.Equals("Standard", StringComparison.OrdinalIgnoreCase)
+                || n.StartsWith("Mobile/", StringComparison.OrdinalIgnoreCase)
+                || n.StartsWith("Legacy Shaders/", StringComparison.OrdinalIgnoreCase);
         }
     }
 }

@@ -1,6 +1,6 @@
 <a id="top"></a>
 
-# BeatSaberAvatarVRC->BeatSaber 1.40.8
+# BeatSaberAvatarVRC->BeatSaber 1.40.8 & 1.47.0
 
 <div align="center">
 
@@ -22,23 +22,25 @@
 <a id="lang-en"></a>
 ## 🇬🇧 English — Complete Beginner & Settings Guide
 
-Bring **any VRChat avatar** (anime / Booth, human, furry, dragon, angel / demon with wings, cyber) into **Beat Saber 1.40.8** with full-body VRChat PhysBones, axial arm-reach (zero arm thickening), automatic tail & wing controls, AudioLink, Mic LipSync, and high VR FPS — **even if you have never modded or used Unity before**.
+Bring **any VRChat avatar** (anime / Booth, human, furry, dragon, angel / demon with wings, cyber) into **Beat Saber `1.40.8` and `1.47.0` (Unity 6 / URP)** with full-body VRChat PhysBones, axial arm-reach (zero arm thickening), automatic tail & wing controls, AudioLink, Mic LipSync, and high VR FPS — **even if you have never modded or used Unity before**.
 
 ### What You Need Before Starting
-- **Beat Saber `1.40.8`** (managed with **[BSManager](https://github.com/Zagrios/bs-manager)** — recommended).
-- **Unity `2022.3.22f1`** (the exact Unity version used by VRChat Creator Companion and Beat Saber 1.40.8) + your VRChat avatar project.
+- **Beat Saber `1.40.8` or `1.47.0`** (managed with **[BSManager](https://github.com/Zagrios/bs-manager)** — recommended).
+- **Unity `2022.3.22f1`** (the exact Unity version used by VRChat Creator Companion) + your VRChat avatar project. *(Existing `.vrcbs` avatars exported from Unity 2022 automatically adapt their shaders to URP on Beat Saber `1.47.0` — no re-export needed!)*
 - *(No Full-Body Tracking needed — works with just your VR headset + 2 controllers!)*
 
 ---
 
 ### Step 1 — Install the Mod in Beat Saber (1 minute)
-1. Open **BSManager** and select your **Beat Saber `1.40.8`** instance.
+1. Open **BSManager** and select your **Beat Saber `1.40.8`** or **`1.47.0`** instance.
 2. Go to the **Mods** tab in BSManager and make sure these 3 required mods are installed:
    - **BSIPA** (`>= 4.3.0`)
    - **SiraUtil** (`>= 3.1.0`)
    - **BeatSaberMarkupLanguage (BSML)** (`>= 1.11.0`)
    - *(Optional recommended: **Camera2** if you stream/record in 3rd person!)*
-3. Go to [**Releases (Latest)**](https://github.com/Vortex85190/BeatSaberAvatarVRC-BeatSaber-1.40.8/releases/latest) and download **`VRC2BeatSaber-1.2.3-bs1.40.8.zip`**.
+3. Go to [**Releases (Latest)**](https://github.com/Vortex85190/BeatSaberAvatarVRC-BeatSaber-1.40.8/releases/latest) and download the ZIP matching your Beat Saber version:
+   - For **Beat Saber `1.40.8`**: **`VRC2BeatSaber-1.2.4-bs1.40.8.zip`**
+   - For **Beat Saber `1.47.0` (Unity 6 / URP)**: **`VRC2BeatSaber-1.2.4-bs1.47.0.zip`**
 4. **Drag & drop the `.zip` file directly onto BSManager!**
    - BSManager automatically extracts `Plugins/VRC2BeatSaber.dll` into the right folder. *(No manual copying needed!)*
 
@@ -47,7 +49,7 @@ Bring **any VRChat avatar** (anime / Booth, human, furry, dragon, angel / demon 
 ### Step 2 — Export Your VRChat Avatar from Unity (3 minutes)
 > **Safe & non-destructive:** The exporter makes a temporary copy during export and **never modifies** your original VRChat avatar or project.
 
-1. From [**Releases (Latest)**](https://github.com/Vortex85190/BeatSaberAvatarVRC-BeatSaber-1.40.8/releases/latest), download **`VRC2BeatSaber-UnityExporter-1.2.3.zip`** and **unzip it** somewhere on your PC (e.g., `Documents\VRC2BeatSaber\`).
+1. From [**Releases (Latest)**](https://github.com/Vortex85190/BeatSaberAvatarVRC-BeatSaber-1.40.8/releases/latest), download **`VRC2BeatSaber-UnityExporter-1.2.4.zip`** and **unzip it** somewhere on your PC (e.g., `Documents\VRC2BeatSaber\`).
 2. Open your VRChat avatar project in **Unity `2022.3.22f1`** and open the scene containing your avatar.
 3. In the top menu bar, click **`Window` → `Package Manager`**.
 4. Click the **`+`** button (top-left of Package Manager) → **`Add package from disk...`**.
@@ -164,9 +166,9 @@ Bring **any VRChat avatar** (anime / Booth, human, furry, dragon, angel / demon 
 - **AudioLink doesn't glow much:** In Tab 4, enable **AudioLink**, raise **AudioLink Intensity** (`1.5–2.5`), and click **`Test AudioLink (Menu)`** in front of the 3D Mirror.
 
 ### Dependencies & Credits
-- **Required Mods:** Beat Saber `1.40.8`, **[BSIPA](https://github.com/bsmg/BeatSaber-IPA-Reloaded)** (`^4.3.0`), **[SiraUtil](https://github.com/Auros/SiraUtil)** (`^3.1.0`), **[BSML](https://github.com/monkeymanboy/BeatSaberMarkupLanguage)** (`^1.11.0`), **Newtonsoft.Json** (bundled).
+- **Required Mods:** Beat Saber `1.40.8` or `1.47.0`, **[BSIPA](https://github.com/bsmg/BeatSaber-IPA-Reloaded)** (`^4.3.0`), **[SiraUtil](https://github.com/Auros/SiraUtil)** (`^3.1.0`), **[BSML](https://github.com/monkeymanboy/BeatSaberMarkupLanguage)** (`^1.11.0`), **Newtonsoft.Json** (bundled).
 - **Optional Integrations *(zero hard dependency)*:** **[Camera2](https://github.com/kinsi55/BeatSaber_Camera2)**, **[CustomAvatars](https://github.com/nicoco007/BeatSaberCustomAvatars)**, **[AssetBundleLoadingTools](https://github.com/legoandmars/AssetBundleLoadingTools)**.
-- **Ecosystem Compatibility:** Unity `2022.3.22f1`, `.NET Framework 4.7.2`, VRChat SDK3 / PhysBones, Poiyomi / lilToon / MToon / UTS2, AudioLink (no SDK DLL required).
+- **Ecosystem Compatibility:** Beat Saber `1.40.8` (Unity `2022.3.22f1` / `.NET 4.7.2`) & Beat Saber `1.47.0` (Unity `6000.3` URP / `.NET Standard 2.1`), VRChat SDK3 / PhysBones, Poiyomi / lilToon / MToon / UTS2, AudioLink (no SDK DLL required).
 - **Project Direction, Design & VR Testing:** **Vortex (`Vortex85190`)**
 - **AI-Assisted Development:** Co-designed, implemented, and tested with **Google Antigravity** (powered by **Gemini / Google DeepMind**).
 - **Community Credits:** **BSMG**, **VRChat**, **AudioLink**, and **Poiyomi / lilToon**.
@@ -179,23 +181,25 @@ Bring **any VRChat avatar** (anime / Booth, human, furry, dragon, angel / demon 
 <a id="lang-fr"></a>
 ## 🇫🇷 Français — Guide Débutant & Explication Complète des Réglages
 
-Importe **n'importe quel avatar VRChat** (anime / Booth, humain, furry, dragon, ange / démon avec ailes, cyber / robot) dans **Beat Saber 1.40.8** avec les PhysBones corps entier, l'allongement axial des bras (sans jamais grossir le diamètre !), la détection automatique des ailes et de la queue, l'AudioLink, le LipSync micro et un maximum de FPS en VR — **même si tu débutes totalement sur Unity ou les mods Beat Saber**.
+Importe **n'importe quel avatar VRChat** (anime / Booth, humain, furry, dragon, ange / démon avec ailes, cyber / robot) dans **Beat Saber `1.40.8` et `1.47.0` (Unity 6 / URP)** avec les PhysBones corps entier, l'allongement axial des bras (sans jamais grossir le diamètre !), la détection automatique des ailes et de la queue, l'AudioLink, le LipSync micro et un maximum de FPS en VR — **même si tu débutes totalement sur Unity ou les mods Beat Saber**.
 
 ### Ce qu'il te faut avant de commencer
-- **Beat Saber `1.40.8`** (idéalement géré avec **[BSManager](https://github.com/Zagrios/bs-manager)**).
-- **Unity `2022.3.22f1`** (la même version qu'utilisent VRChat Creator Companion et Beat Saber 1.40.8) + ton projet Unity contenant ton avatar VRChat.
+- **Beat Saber `1.40.8` ou `1.47.0`** (idéalement géré avec **[BSManager](https://github.com/Zagrios/bs-manager)**).
+- **Unity `2022.3.22f1`** (la version utilisée par VRChat Creator Companion) + ton projet Unity contenant ton avatar VRChat. *(Les avatars `.vrcbs` déjà exportés depuis Unity 2022 convertissent automatiquement leurs shaders vers URP dans Beat Saber `1.47.0` — pas besoin de ré-exporter !)*
 - *(Aucun Full-Body Tracking requis : ton casque VR + tes 2 manettes suffisent !)*
 
 ---
 
 ### Étape 1 — Installer le mod dans Beat Saber (1 minute)
-1. Ouvre **BSManager** et sélectionne ton instance **Beat Saber `1.40.8`**.
+1. Ouvre **BSManager** et sélectionne ton instance **Beat Saber `1.40.8`** ou **`1.47.0`**.
 2. Va dans l'onglet **Mods** de BSManager et vérifie que ces 3 mods requis sont installés :
    - **BSIPA** (`>= 4.3.0`)
    - **SiraUtil** (`>= 3.1.0`)
    - **BeatSaberMarkupLanguage (BSML)** (`>= 1.11.0`)
    - *(Optionnel recommandé : **Camera2** si tu filmes ou streames en 3ème personne !)*
-3. Va dans [**Releases (Dernière version)**](https://github.com/Vortex85190/BeatSaberAvatarVRC-BeatSaber-1.40.8/releases/latest) et télécharge **`VRC2BeatSaber-1.2.3-bs1.40.8.zip`**.
+3. Va dans [**Releases (Dernière version)**](https://github.com/Vortex85190/BeatSaberAvatarVRC-BeatSaber-1.40.8/releases/latest) et télécharge le `.zip` correspondant à ta version de Beat Saber :
+   - Pour **Beat Saber `1.40.8`** : **`VRC2BeatSaber-1.2.4-bs1.40.8.zip`**
+   - Pour **Beat Saber `1.47.0` (Unity 6 / URP)** : **`VRC2BeatSaber-1.2.4-bs1.47.0.zip`**
 4. **Glisse-dépose directement le fichier `.zip` sur la fenêtre de BSManager !**
    - BSManager installe automatiquement `Plugins/VRC2BeatSaber.dll` au bon endroit. *(Aucune copie manuelle à faire !)*
 
@@ -204,7 +208,7 @@ Importe **n'importe quel avatar VRChat** (anime / Booth, humain, furry, dragon, 
 ### Étape 2 — Exporter ton avatar VRChat depuis Unity (3 minutes)
 > **100% sûr :** L'exporteur travaille sur une copie temporaire et **ne modifie jamais** ton avatar VRChat ni ton projet d'origine.
 
-1. Depuis [**Releases (Dernière version)**](https://github.com/Vortex85190/BeatSaberAvatarVRC-BeatSaber-1.40.8/releases/latest), télécharge **`VRC2BeatSaber-UnityExporter-1.2.3.zip`** et **décompresse-le** dans un dossier de ton PC (ex. `Documents\VRC2BeatSaber\`).
+1. Depuis [**Releases (Dernière version)**](https://github.com/Vortex85190/BeatSaberAvatarVRC-BeatSaber-1.40.8/releases/latest), télécharge **`VRC2BeatSaber-UnityExporter-1.2.4.zip`** et **décompresse-le** dans un dossier de ton PC (ex. `Documents\VRC2BeatSaber\`).
 2. Ouvre ton projet d'avatar VRChat dans **Unity `2022.3.22f1`** puis ouvre la scène où se trouve ton avatar.
 3. Dans la barre en haut d'Unity, clique sur **`Window` → `Package Manager`**.
 4. Clique sur le bouton **`+`** (en haut à gauche du Package Manager) → **`Add package from disk...`**.
@@ -321,9 +325,9 @@ Importe **n'importe quel avatar VRChat** (anime / Booth, humain, furry, dragon, 
 - **L'AudioLink est trop discret :** Dans l'onglet 4, active **AudioLink**, monte **Intensité AudioLink** (`1.5–2.5`) et clique sur **`Test AudioLink (Menu)`** devant le Miroir 3D.
 
 ### Dépendances & Crédits
-- **Mods requis :** Beat Saber `1.40.8`, **[BSIPA](https://github.com/bsmg/BeatSaber-IPA-Reloaded)** (`^4.3.0`), **[SiraUtil](https://github.com/Auros/SiraUtil)** (`^3.1.0`), **[BSML](https://github.com/monkeymanboy/BeatSaberMarkupLanguage)** (`^1.11.0`), **Newtonsoft.Json** (inclus).
+- **Mods requis :** Beat Saber `1.40.8` ou `1.47.0`, **[BSIPA](https://github.com/bsmg/BeatSaber-IPA-Reloaded)** (`^4.3.0`), **[SiraUtil](https://github.com/Auros/SiraUtil)** (`^3.1.0`), **[BSML](https://github.com/monkeymanboy/BeatSaberMarkupLanguage)** (`^1.11.0`), **Newtonsoft.Json** (inclus).
 - **Intégrations optionnelles *(zéro dépendance dure)* :** **[Camera2](https://github.com/kinsi55/BeatSaber_Camera2)**, **[CustomAvatars](https://github.com/nicoco007/BeatSaberCustomAvatars)**, **[AssetBundleLoadingTools](https://github.com/legoandmars/AssetBundleLoadingTools)**.
-- **Écosystème :** Unity `2022.3.22f1`, `.NET Framework 4.7.2`, VRChat SDK3 / PhysBones, Poiyomi / lilToon / MToon / UTS2, AudioLink (aucune DLL SDK requise).
+- **Écosystème :** Beat Saber `1.40.8` (Unity `2022.3.22f1` / `.NET 4.7.2`) & Beat Saber `1.47.0` (Unity `6000.3` URP / `.NET Standard 2.1`), VRChat SDK3 / PhysBones, Poiyomi / lilToon / MToon / UTS2, AudioLink (aucune DLL SDK requise).
 - **Direction, design & tests VR :** **Vortex (`Vortex85190`)**
 - **Développement assisté par IA :** Co-conçu, implémenté et testé avec **Google Antigravity** (propulsé par **Gemini / Google DeepMind**).
 - **Communauté :** **BSMG**, **VRChat**, **AudioLink**, **Poiyomi / lilToon**.
@@ -336,16 +340,16 @@ Importe **n'importe quel avatar VRChat** (anime / Booth, humain, furry, dragon, 
 <a id="lang-ja"></a>
 ## 🇯🇵 日本語 — 初心者向けガイド & 全設定リファレンス
 
-**あらゆる VRChat ヒューマノイドアバター**（アニメ・Booth・人型・ケモノ・ドラゴン・翼のある天使/悪魔・サイバー）を、**フルトラ (FBT) 不要・高 VR FPS** で **Beat Saber 1.40.8** に導入できます。
+**あらゆる VRChat ヒューマノイドアバター**（アニメ・Booth・人型・ケモノ・ドラゴン・翼のある天使/悪魔・サイバー）を、**フルトラ (FBT) 不要・高 VR FPS** で **Beat Saber `1.40.8` / `1.47.0` (Unity 6 / URP)** に導入できます。
 
 ### ステップ 1 — Beat Saber へ Mod を導入 (1分)
-1. **BSManager** で **Beat Saber `1.40.8`** を開き、必須 Mod 3 つ（**BSIPA** `>= 4.3.0`、**SiraUtil** `>= 3.1.0`、**BSML** `>= 1.11.0`）を導入します（3人称撮影には **Camera2** 推奨）。
-2. [**Releases (最新版)**](https://github.com/Vortex85190/BeatSaberAvatarVRC-BeatSaber-1.40.8/releases/latest) から **`VRC2BeatSaber-1.2.3-bs1.40.8.zip`** をダウンロードし、**そのまま BSManager にドラッグ＆ドロップ！**（自動で `Plugins/VRC2BeatSaber.dll` に配置されます）
+1. **BSManager** で **Beat Saber `1.40.8`** または **`1.47.0`** を開き、必須 Mod 3 つ（**BSIPA** `>= 4.3.0`、**SiraUtil** `>= 3.1.0`、**BSML** `>= 1.11.0`）を導入します（3人称撮影には **Camera2** 推奨）。
+2. [**Releases (最新版)**](https://github.com/Vortex85190/BeatSaberAvatarVRC-BeatSaber-1.40.8/releases/latest) から対応する ZIP（**`VRC2BeatSaber-1.2.4-bs1.40.8.zip`** または **`VRC2BeatSaber-1.2.4-bs1.47.0.zip`**）をダウンロードし、**そのまま BSManager にドラッグ＆ドロップ！**（自動で `Plugins/VRC2BeatSaber.dll` に配置されます）
 
 ### ステップ 2 — Unity からアバターを書き出し (3分)
 > 元の VRChat プロジェクトは一切変更しません（一時コピーで非破壊出力）。
 
-1. [**Releases**](https://github.com/Vortex85190/BeatSaberAvatarVRC-BeatSaber-1.40.8/releases/latest) から **`VRC2BeatSaber-UnityExporter-1.2.3.zip`** をダウンロードして解凍します。
+1. [**Releases**](https://github.com/Vortex85190/BeatSaberAvatarVRC-BeatSaber-1.40.8/releases/latest) から **`VRC2BeatSaber-UnityExporter-1.2.4.zip`** をダウンロードして解凍します。
 2. **Unity `2022.3.22f1`** でプロジェクトを開き、**`Window` → `Package Manager` → 左上 `+` → `Add package from disk...`** から `com.vrc2beatsaber.exporter/package.json` を開きます。
 3. **`Tools` → `VRC to Beat Saber Optimizer`** を開き、Hierarchy からアバターをドラッグ → **Analyze** → `<Beat Saber>\VrcAvatars\` に `.vrcbs` を書き出します。
 
@@ -380,7 +384,7 @@ Beat Saber 起動 → 左メニュー **Mods → `VRC Avatar`** を開きます�
 </details>
 
 ### 依存関係・クレジット & AI 開示
-- **必須：** Beat Saber `1.40.8`, **[BSIPA](https://github.com/bsmg/BeatSaber-IPA-Reloaded)**, **[SiraUtil](https://github.com/Auros/SiraUtil)**, **[BSML](https://github.com/monkeymanboy/BeatSaberMarkupLanguage)**, **Newtonsoft.Json**。**任意：** **[Camera2](https://github.com/kinsi55/BeatSaber_Camera2)**, **[CustomAvatars](https://github.com/nicoco007/BeatSaberCustomAvatars)**, **[AssetBundleLoadingTools](https://github.com/legoandmars/AssetBundleLoadingTools)**。
+- **必須：** Beat Saber `1.40.8` / `1.47.0`, **[BSIPA](https://github.com/bsmg/BeatSaber-IPA-Reloaded)**, **[SiraUtil](https://github.com/Auros/SiraUtil)**, **[BSML](https://github.com/monkeymanboy/BeatSaberMarkupLanguage)**, **Newtonsoft.Json**。**任意：** **[Camera2](https://github.com/kinsi55/BeatSaber_Camera2)**, **[CustomAvatars](https://github.com/nicoco007/BeatSaberCustomAvatars)**, **[AssetBundleLoadingTools](https://github.com/legoandmars/AssetBundleLoadingTools)**。
 - **企画・ディレクション・VR テスト：** **Vortex (`Vortex85190`)** | **AI 開発支援：** **Google Antigravity** (**Gemini / Google DeepMind**) | **ライセンス：** 非商用ライセンス（無料利用・配信可／販売・有料配布禁止 — [LICENSE](LICENSE)）。
 
 [↑ 言語選択に戻る](#top)
@@ -390,14 +394,14 @@ Beat Saber 起動 → 左メニュー **Mods → `VRC Avatar`** を開きます�
 <a id="lang-de"></a>
 ## 🇩🇪 Deutsch — Einsteiger-Guide & Alle Einstellungen erklärt
 
-Nutze **jeden VRChat-Humanoid-Avatar** (Anime/Booth, Mensch, Furry, Drache, Engel/Dämon mit Flügeln, Cyber) direkt in **Beat Saber 1.40.8** — ohne Full-Body-Tracking.
+Nutze **jeden VRChat-Humanoid-Avatar** (Anime/Booth, Mensch, Furry, Drache, Engel/Dämon mit Flügeln, Cyber) direkt in **Beat Saber `1.40.8` & `1.47.0` (Unity 6 / URP)** — ohne Full-Body-Tracking.
 
 ### Schritt 1 — Mod installieren (1 Minute)
-1. Installiere in **BSManager** (`1.40.8`): **BSIPA** (`>= 4.3.0`), **SiraUtil** (`>= 3.1.0`), **BSML** (`>= 1.11.0`) *(optional: **Camera2**)*.
-2. Lade **`VRC2BeatSaber-1.2.3-bs1.40.8.zip`** aus [**Releases**](https://github.com/Vortex85190/BeatSaberAvatarVRC-BeatSaber-1.40.8/releases/latest) herunter und **ziehe die `.zip` direkt auf BSManager**.
+1. Installiere in **BSManager** (`1.40.8` oder `1.47.0`): **BSIPA** (`>= 4.3.0`), **SiraUtil** (`>= 3.1.0`), **BSML** (`>= 1.11.0`) *(optional: **Camera2**)*.
+2. Lade die passende ZIP aus [**Releases**](https://github.com/Vortex85190/BeatSaberAvatarVRC-BeatSaber-1.40.8/releases/latest) herunter (**`VRC2BeatSaber-1.2.4-bs1.40.8.zip`** oder **`VRC2BeatSaber-1.2.4-bs1.47.0.zip`**) und **ziehe die `.zip` direkt auf BSManager**.
 
 ### Schritt 2 — Avatar aus Unity exportieren (3 Minuten)
-1. Lade **`VRC2BeatSaber-UnityExporter-1.2.3.zip`** herunter und entpacke es.
+1. Lade **`VRC2BeatSaber-UnityExporter-1.2.4.zip`** herunter und entpacke es.
 2. Öffne dein Projekt in **Unity `2022.3.22f1`** → **`Window` → `Package Manager` → `+` → `Add package from disk...`** → `com.vrc2beatsaber.exporter/package.json`.
 3. Öffne **`Tools` → `VRC to Beat Saber Optimizer`**, ziehe deinen Avatar hinein → **Analyze** → exportiere `.vrcbs` in `<Beat Saber>\VrcAvatars\` *(Originalprojekt bleibt unangetastet)*.
 
@@ -415,7 +419,7 @@ Starte Beat Saber → links **Mods → `VRC Avatar`** *(erkennt Deutsch automati
 </details>
 
 ### Abhängigkeiten, Credits & KI-Hinweis
-- **Erforderlich:** Beat Saber `1.40.8`, **[BSIPA](https://github.com/bsmg/BeatSaber-IPA-Reloaded)**, **[SiraUtil](https://github.com/Auros/SiraUtil)**, **[BSML](https://github.com/monkeymanboy/BeatSaberMarkupLanguage)**, **Newtonsoft.Json**. **Optional:** **[Camera2](https://github.com/kinsi55/BeatSaber_Camera2)**, **[CustomAvatars](https://github.com/nicoco007/BeatSaberCustomAvatars)**, **[AssetBundleLoadingTools](https://github.com/legoandmars/AssetBundleLoadingTools)**.
+- **Erforderlich:** Beat Saber `1.40.8` / `1.47.0`, **[BSIPA](https://github.com/bsmg/BeatSaber-IPA-Reloaded)**, **[SiraUtil](https://github.com/Auros/SiraUtil)**, **[BSML](https://github.com/monkeymanboy/BeatSaberMarkupLanguage)**, **Newtonsoft.Json**. **Optional:** **[Camera2](https://github.com/kinsi55/BeatSaber_Camera2)**, **[CustomAvatars](https://github.com/nicoco007/BeatSaberCustomAvatars)**, **[AssetBundleLoadingTools](https://github.com/legoandmars/AssetBundleLoadingTools)**.
 - **Leitung & VR-Tests:** **Vortex (`Vortex85190`)** | **KI-Entwicklung:** **Google Antigravity** (**Gemini / Google DeepMind**) | **Lizenz:** Nicht-kommerziell (kostenlos nutzbar & streambar; Verkauf/Paywall verboten — [LICENSE](LICENSE)).
 
 [↑ Zurück zur Sprachauswahl](#top)
@@ -425,14 +429,14 @@ Starte Beat Saber → links **Mods → `VRC Avatar`** *(erkennt Deutsch automati
 <a id="lang-es"></a>
 ## 🇪🇸 Español — Guía para Principiantes y Todos los Ajustes
 
-Usa **cualquier avatar VRChat Humanoid** (anime/Booth, humano, furry, dragón, ángel/demonio con alas, cyber) en **Beat Saber 1.40.8** — sin Full-Body Tracking.
+Usa **cualquier avatar VRChat Humanoid** (anime/Booth, humano, furry, dragón, ángel/demonio con alas, cyber) en **Beat Saber `1.40.8` y `1.47.0` (Unity 6 / URP)** — sin Full-Body Tracking.
 
 ### Paso 1 — Instalar el Mod (1 minuto)
-1. En **BSManager** (`1.40.8`), instala **BSIPA** (`>= 4.3.0`), **SiraUtil** (`>= 3.1.0`) y **BSML** (`>= 1.11.0`) *(opcional: **Camera2**)*.
-2. Descarga **`VRC2BeatSaber-1.2.3-bs1.40.8.zip`** desde [**Releases**](https://github.com/Vortex85190/BeatSaberAvatarVRC-BeatSaber-1.40.8/releases/latest) y **arrastra el `.zip` directamente sobre BSManager**.
+1. En **BSManager** (`1.40.8` o `1.47.0`), instala **BSIPA** (`>= 4.3.0`), **SiraUtil** (`>= 3.1.0`) y **BSML** (`>= 1.11.0`) *(opcional: **Camera2**)*.
+2. Descarga el ZIP correspondiente desde [**Releases**](https://github.com/Vortex85190/BeatSaberAvatarVRC-BeatSaber-1.40.8/releases/latest) (**`VRC2BeatSaber-1.2.4-bs1.40.8.zip`** o **`VRC2BeatSaber-1.2.4-bs1.47.0.zip`**) y **arrastra el `.zip` directamente sobre BSManager**.
 
 ### Paso 2 — Exportar tu avatar desde Unity (3 minutos)
-1. Descarga y descomprime **`VRC2BeatSaber-UnityExporter-1.2.3.zip`**.
+1. Descarga y descomprime **`VRC2BeatSaber-UnityExporter-1.2.4.zip`**.
 2. Abre tu proyecto en **Unity `2022.3.22f1`** → **`Window` → `Package Manager` → `+` → `Add package from disk...`** → `com.vrc2beatsaber.exporter/package.json`.
 3. Abre **`Tools` → `VRC to Beat Saber Optimizer`**, arrastra tu avatar → **Analyze** → exporta `.vrcbs` en `<Beat Saber>\VrcAvatars\` *(nunca modifica tu proyecto original)*.
 
@@ -450,7 +454,7 @@ Abre Beat Saber → menú izquierdo **Mods → `VRC Avatar`** *(detecta español
 </details>
 
 ### Dependencias, Créditos y Transparencia IA
-- **Requeridas:** Beat Saber `1.40.8`, **[BSIPA](https://github.com/bsmg/BeatSaber-IPA-Reloaded)**, **[SiraUtil](https://github.com/Auros/SiraUtil)**, **[BSML](https://github.com/monkeymanboy/BeatSaberMarkupLanguage)**, **Newtonsoft.Json**. **Opcionales:** **[Camera2](https://github.com/kinsi55/BeatSaber_Camera2)**, **[CustomAvatars](https://github.com/nicoco007/BeatSaberCustomAvatars)**, **[AssetBundleLoadingTools](https://github.com/legoandmars/AssetBundleLoadingTools)**.
+- **Requeridas:** Beat Saber `1.40.8` / `1.47.0`, **[BSIPA](https://github.com/bsmg/BeatSaber-IPA-Reloaded)**, **[SiraUtil](https://github.com/Auros/SiraUtil)**, **[BSML](https://github.com/monkeymanboy/BeatSaberMarkupLanguage)**, **Newtonsoft.Json**. **Opcionales:** **[Camera2](https://github.com/kinsi55/BeatSaber_Camera2)**, **[CustomAvatars](https://github.com/nicoco007/BeatSaberCustomAvatars)**, **[AssetBundleLoadingTools](https://github.com/legoandmars/AssetBundleLoadingTools)**.
 - **Dirección y pruebas VR:** **Vortex (`Vortex85190`)** | **Desarrollo asistido por IA:** **Google Antigravity** (**Gemini / Google DeepMind**) | **Licencia:** No comercial (uso y streaming gratuitos; prohibida la venta o paywall — [LICENSE](LICENSE)).
 
 [↑ Volver al selector de idioma](#top)
@@ -460,14 +464,14 @@ Abre Beat Saber → menú izquierdo **Mods → `VRC Avatar`** *(detecta español
 <a id="lang-ko"></a>
 ## 🇰🇷 한국어 — 초보자 가이드 및 전체 설정 안내
 
-**모든 VRChat 휴머노이드 아바타**(애니메이션/Booth, 인간형, 퍼리, 드래곤, 날개 달린 천사/악마, 사이버)를 풀트래킹 없이 **Beat Saber 1.40.8**에서 바로 사용할 수 있습니다.
+**모든 VRChat 휴머노이드 아바타**(애니메이션/Booth, 인간형, 퍼리, 드래곤, 날개 달린 천사/악마, 사이버)를 풀트래킹 없이 **Beat Saber `1.40.8` 및 `1.47.0` (Unity 6 / URP)**에서 바로 사용할 수 있습니다.
 
 ### 1단계 — 모드 설치 (1분)
-1. **BSManager**(`1.40.8`)에서 **BSIPA** (`>= 4.3.0`), **SiraUtil** (`>= 3.1.0`), **BSML** (`>= 1.11.0`)을 설치합니다 *(선택: **Camera2**)*.
-2. [**Releases**](https://github.com/Vortex85190/BeatSaberAvatarVRC-BeatSaber-1.40.8/releases/latest)에서 **`VRC2BeatSaber-1.2.3-bs1.40.8.zip`**을 다운로드해 **BSManager 창에 드래그 앤 드롭**하세요.
+1. **BSManager**(`1.40.8` 또는 `1.47.0`)에서 **BSIPA** (`>= 4.3.0`), **SiraUtil** (`>= 3.1.0`), **BSML** (`>= 1.11.0`)을 설치합니다 *(선택: **Camera2**)*.
+2. [**Releases**](https://github.com/Vortex85190/BeatSaberAvatarVRC-BeatSaber-1.40.8/releases/latest)에서 버전에 맞는 ZIP(**`VRC2BeatSaber-1.2.4-bs1.40.8.zip`** 또는 **`VRC2BeatSaber-1.2.4-bs1.47.0.zip`**)을 다운로드해 **BSManager 창에 드래그 앤 드롭**하세요.
 
 ### 2단계 — Unity에서 아바타 내보내기 (3분)
-1. **`VRC2BeatSaber-UnityExporter-1.2.3.zip`**을 다운로드하고 압축을 풉니다.
+1. **`VRC2BeatSaber-UnityExporter-1.2.4.zip`**을 다운로드하고 압축을 풉니다.
 2. **Unity `2022.3.22f1`**에서 **`Window` → `Package Manager` → `+` → `Add package from disk...`** → `com.vrc2beatsaber.exporter/package.json`을 선택합니다.
 3. **`Tools` → `VRC to Beat Saber Optimizer`**에서 아바타 드래그 → **Analyze** → `<Beat Saber>\VrcAvatars\`로 `.vrcbs`를 내보냅니다 *(원본 프로젝트는 절대 수정되지 않습니다)*.
 
@@ -485,7 +489,7 @@ Beat Saber 실행 → 왼쪽 메뉴 **Mods → `VRC Avatar`** *(한국어 자동
 </details>
 
 ### 의존성, 크레딧 및 AI 고지
-- **필수:** Beat Saber `1.40.8`, **[BSIPA](https://github.com/bsmg/BeatSaber-IPA-Reloaded)**, **[SiraUtil](https://github.com/Auros/SiraUtil)**, **[BSML](https://github.com/monkeymanboy/BeatSaberMarkupLanguage)**, **Newtonsoft.Json**. **선택:** **[Camera2](https://github.com/kinsi55/BeatSaber_Camera2)**, **[CustomAvatars](https://github.com/nicoco007/BeatSaberCustomAvatars)**, **[AssetBundleLoadingTools](https://github.com/legoandmars/AssetBundleLoadingTools)**.
+- **필수:** Beat Saber `1.40.8` / `1.47.0`, **[BSIPA](https://github.com/bsmg/BeatSaber-IPA-Reloaded)**, **[SiraUtil](https://github.com/Auros/SiraUtil)**, **[BSML](https://github.com/monkeymanboy/BeatSaberMarkupLanguage)**, **Newtonsoft.Json**. **선택:** **[Camera2](https://github.com/kinsi55/BeatSaber_Camera2)**, **[CustomAvatars](https://github.com/nicoco007/BeatSaberCustomAvatars)**, **[AssetBundleLoadingTools](https://github.com/legoandmars/AssetBundleLoadingTools)**.
 - **기획 및 VR 테스트:** **Vortex (`Vortex85190`)** | **AI 지원 개발:** **Google Antigravity** (**Gemini / Google DeepMind**) | **라이선스:** 비상업적 라이선스 (무료 사용 및 방송 허용 / 판매・유료 배포 금지 — [LICENSE](LICENSE)).
 
 [↑ 언어 선택으로 돌아가기](#top)

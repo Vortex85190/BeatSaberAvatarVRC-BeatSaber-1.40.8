@@ -1,4 +1,5 @@
 using UnityEngine;
+using UnityEngine.Rendering;
 
 namespace VRC2BeatSaber.UI
 {
@@ -89,7 +90,12 @@ namespace VRC2BeatSaber.UI
             };
             _renderTexture.Create();
 
-            if (_mirrorMat != null) _mirrorMat.mainTexture = _renderTexture;
+            if (_mirrorMat != null)
+            {
+                _mirrorMat.mainTexture = _renderTexture;
+                if (_mirrorMat.HasProperty("_BaseMap"))
+                    _mirrorMat.SetTexture("_BaseMap", _renderTexture);
+            }
             if (_mirrorCam != null)
             {
                 _mirrorCam.targetTexture = _renderTexture;
@@ -166,10 +172,16 @@ namespace VRC2BeatSaber.UI
             frame.transform.localScale = new Vector3(1.58f, 2.28f, 1f);
             DestroyCollider(frame);
 
-            Shader unlitColor = Shader.Find("Unlit/Color") ?? Shader.Find("Sprites/Default") ?? Shader.Find("Standard");
+            bool isSrp = GraphicsSettings.currentRenderPipeline != null;
+            Shader unlitColor = isSrp
+                ? (Shader.Find("Universal Render Pipeline/Unlit") ?? Shader.Find("Unlit/Color") ?? Shader.Find("Sprites/Default") ?? Shader.Find("Standard"))
+                : (Shader.Find("Unlit/Color") ?? Shader.Find("Sprites/Default") ?? Shader.Find("Standard"));
             _frameMat = new Material(unlitColor);
+            Color frameCol = new Color(0.28f, 0.16f, 0.55f, 1f);
+            if (_frameMat.HasProperty("_BaseColor"))
+                _frameMat.SetColor("_BaseColor", frameCol);
             if (_frameMat.HasProperty("_Color"))
-                _frameMat.SetColor("_Color", new Color(0.28f, 0.16f, 0.55f, 1f));
+                _frameMat.SetColor("_Color", frameCol);
             frame.GetComponent<MeshRenderer>().sharedMaterial = _frameMat;
 
             // Mirror surface quad (flipped X UV for true mirror reflection!)
@@ -180,12 +192,22 @@ namespace VRC2BeatSaber.UI
             glass.transform.localScale = new Vector3(1.50f, 2.20f, 1f);
             DestroyCollider(glass);
 
-            Shader unlitTex = Shader.Find("Unlit/Texture") ?? Shader.Find("Sprites/Default") ?? Shader.Find("Standard");
+            Shader unlitTex = isSrp
+                ? (Shader.Find("Universal Render Pipeline/Unlit") ?? Shader.Find("Unlit/Texture") ?? Shader.Find("Sprites/Default") ?? Shader.Find("Standard"))
+                : (Shader.Find("Unlit/Texture") ?? Shader.Find("Sprites/Default") ?? Shader.Find("Standard"));
             _mirrorMat = new Material(unlitTex);
             _mirrorMat.mainTexture = _renderTexture;
             // Horizontal flip so raising your right hand reflects on the right like a real mirror!
             _mirrorMat.mainTextureScale = new Vector2(-1f, 1f);
             _mirrorMat.mainTextureOffset = new Vector2(1f, 0f);
+            if (_mirrorMat.HasProperty("_BaseMap"))
+            {
+                _mirrorMat.SetTexture("_BaseMap", _renderTexture);
+                _mirrorMat.SetTextureScale("_BaseMap", new Vector2(-1f, 1f));
+                _mirrorMat.SetTextureOffset("_BaseMap", new Vector2(1f, 0f));
+            }
+            if (_mirrorMat.HasProperty("_BaseColor"))
+                _mirrorMat.SetColor("_BaseColor", Color.white);
             glass.GetComponent<MeshRenderer>().sharedMaterial = _mirrorMat;
 
             // Dedicated Mirror Camera (manually rendered at 30 Hz for minimal VR GPU overhead!)
