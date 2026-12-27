@@ -1,4 +1,5 @@
 using UnityEngine;
+using UnityEngine.Rendering;
 using VRC2BeatSaber.Avatar;
 
 namespace VRC2BeatSaber.UI
@@ -67,8 +68,9 @@ namespace VRC2BeatSaber.UI
                 _previewAvatar = Instantiate(prefab, _previewContainer.transform, false);
                 _previewAvatar.name = "[VRC2BS] MiniatureTPose";
 
-                // Apply the exact same runtime clothing/bag self-healing as the live avatar
+                // Apply the exact same runtime clothing/bag self-healing & URP shader repair as the live avatar
                 AvatarLoader.RebindDuplicateClothingArmatures(_previewAvatar.transform, activeAvatar.Manifest);
+                AvatarLoader.VerifyAndRepairShaders(_previewAvatar, Plugin.Log);
 
                 // Disable Animator so it stays in crisp T-Pose
                 foreach (var anim in _previewAvatar.GetComponentsInChildren<Animator>(true))
@@ -141,10 +143,16 @@ namespace VRC2BeatSaber.UI
             var col = disc.GetComponent<Collider>();
             if (col != null) Destroy(col);
 
-            Shader sh = Shader.Find("Unlit/Color") ?? Shader.Find("Sprites/Default") ?? Shader.Find("Standard");
+            bool isSrp = GraphicsSettings.currentRenderPipeline != null;
+            Shader sh = isSrp
+                ? (Shader.Find("Universal Render Pipeline/Unlit") ?? Shader.Find("Unlit/Color") ?? Shader.Find("Sprites/Default") ?? Shader.Find("Standard"))
+                : (Shader.Find("Unlit/Color") ?? Shader.Find("Sprites/Default") ?? Shader.Find("Standard"));
             _pedestalMat = new Material(sh);
+            Color pedCol = new Color(0.24f, 0.14f, 0.48f, 1f);
+            if (_pedestalMat.HasProperty("_BaseColor"))
+                _pedestalMat.SetColor("_BaseColor", pedCol);
             if (_pedestalMat.HasProperty("_Color"))
-                _pedestalMat.SetColor("_Color", new Color(0.24f, 0.14f, 0.48f, 1f));
+                _pedestalMat.SetColor("_Color", pedCol);
             disc.GetComponent<MeshRenderer>().sharedMaterial = _pedestalMat;
 
             _previewContainer = new GameObject("PreviewPivot");

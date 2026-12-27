@@ -2,6 +2,7 @@ using System;
 using System.Collections;
 using System.Collections.Generic;
 using UnityEngine;
+using UnityEngine.Rendering;
 using UnityEngine.XR;
 using VRC2BeatSaber.Configuration;
 using VRC2BeatSaber.Localization;
@@ -205,17 +206,46 @@ namespace VRC2BeatSaber.IK
             ApplyQualitySettings();
         }
 
+        private bool _usingSrp;
+
         private void OnEnable()
         {
-            Camera.onPreCull += OnCameraPreCull;
-            Camera.onPostRender += OnCameraPostRender;
+            _usingSrp = GraphicsSettings.currentRenderPipeline != null;
+            if (_usingSrp)
+            {
+                RenderPipelineManager.beginCameraRendering += OnSrpBeginCameraRendering;
+                RenderPipelineManager.endCameraRendering += OnSrpEndCameraRendering;
+            }
+            else
+            {
+                Camera.onPreCull += OnCameraPreCull;
+                Camera.onPostRender += OnCameraPostRender;
+            }
         }
 
         private void OnDisable()
         {
-            Camera.onPreCull -= OnCameraPreCull;
-            Camera.onPostRender -= OnCameraPostRender;
+            if (_usingSrp)
+            {
+                RenderPipelineManager.beginCameraRendering -= OnSrpBeginCameraRendering;
+                RenderPipelineManager.endCameraRendering -= OnSrpEndCameraRendering;
+            }
+            else
+            {
+                Camera.onPreCull -= OnCameraPreCull;
+                Camera.onPostRender -= OnCameraPostRender;
+            }
             RestoreHeadAfterCamera();
+        }
+
+        private void OnSrpBeginCameraRendering(ScriptableRenderContext context, Camera cam)
+        {
+            OnCameraPreCull(cam);
+        }
+
+        private void OnSrpEndCameraRendering(ScriptableRenderContext context, Camera cam)
+        {
+            OnCameraPostRender(cam);
         }
 
         private void OnDestroy()
@@ -467,14 +497,36 @@ namespace VRC2BeatSaber.IK
             var cfg = PluginConfig.Instance;
             if (cfg == null) return;
 
+            float brightness = Mathf.Clamp(cfg.AvatarBrightness, 0.25f, 2.0f);
+            float bloom = Mathf.Clamp01(cfg.AvatarBloom);
+
             for (int i = 0; i < _allMaterials.Count; i++)
             {
                 var mat = _allMaterials[i];
                 if (mat == null) continue;
                 if (mat.HasProperty(BrightnessId))
-                    mat.SetFloat(BrightnessId, Mathf.Clamp(cfg.AvatarBrightness, 0.25f, 2.0f));
+                {
+                    mat.SetFloat(BrightnessId, brightness);
+                }
+                else if (mat.shader != null && i < _materialBaseColors.Count)
+                {
+                    string sn = mat.shader.name ?? string.Empty;
+                    if (sn.Equals("Universal Render Pipeline/Unlit", StringComparison.OrdinalIgnoreCase)
+                        || sn.Equals("Unlit/Color", StringComparison.OrdinalIgnoreCase)
+                        || sn.Equals("Sprites/Default", StringComparison.OrdinalIgnoreCase))
+                    {
+                        Color bc = _materialBaseColors[i];
+                        Color scaled = new Color(
+                            Mathf.Clamp(bc.r * brightness, 0f, 2f),
+                            Mathf.Clamp(bc.g * brightness, 0f, 2f),
+                            Mathf.Clamp(bc.b * brightness, 0f, 2f),
+                            bc.a);
+                        if (mat.HasProperty("_BaseColor")) mat.SetColor("_BaseColor", scaled);
+                        if (mat.HasProperty("_Color")) mat.SetColor("_Color", scaled);
+                    }
+                }
                 if (mat.HasProperty(BloomAlphaId))
-                    mat.SetFloat(BloomAlphaId, Mathf.Clamp01(cfg.AvatarBloom));
+                    mat.SetFloat(BloomAlphaId, bloom);
             }
         }
 
@@ -967,7 +1019,9 @@ namespace VRC2BeatSaber.IK
         {
             _allRenderers.Clear();
             _allMaterials.Clear();
+            _materialBaseColors.Clear();
             var matSet = new HashSet<Material>();
+            float initBright = Mathf.Clamp(PluginConfig.Instance?.AvatarBrightness ?? 1.0f, 0.25f, 2.0f);
 
             foreach (var r in GetComponentsInChildren<Renderer>(true))
             {
@@ -977,7 +1031,15 @@ namespace VRC2BeatSaber.IK
                 foreach (var m in r.materials)
                 {
                     if (m != null && matSet.Add(m))
+                    {
                         _allMaterials.Add(m);
+                        Color c = m.HasProperty("_BaseColor") ? m.GetColor("_BaseColor")
+                            : (m.HasProperty("_Color") ? m.GetColor("_Color") : Color.white);
+                        // Un-apply initial brightness applied during URP migration so live slider scales cleanly
+                        if (!m.HasProperty(BrightnessId) && initBright > 0.01f)
+                            c = new Color(c.r / initBright, c.g / initBright, c.b / initBright, c.a);
+                        _materialBaseColors.Add(c);
+                    }
                 }
             }
         }
