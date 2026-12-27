@@ -104,6 +104,7 @@ namespace VRC2BeatSaber.IK
         private readonly List<bool> _fpHiddenRenderersSavedEnabled = new List<bool>();
         private readonly List<Renderer> _allRenderers = new List<Renderer>();
         private readonly List<Material> _allMaterials = new List<Material>();
+        private readonly List<Color> _materialBaseColors = new List<Color>();
         // Beat Saber / Camera2 / CustomAvatars standard visibility layers (zero hard dependency on Camera2.dll!)
         // Camera2 sets bit 10 (Avatar) + bit 3 (ThirdPerson) or bit 6 (FirstPerson) per camera based on Visible Objects -> Avatar.
         public const int AvatarLayer = 10;
