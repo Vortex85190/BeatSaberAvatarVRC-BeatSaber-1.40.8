@@ -1,3 +1,5 @@
+using System;
+using System.Reflection;
 using HMUI;
 using Zenject;
 
@@ -28,7 +30,16 @@ namespace VRC2BeatSaber.UI
 
         protected override void BackButtonWasPressed(ViewController topViewController)
         {
-            _mainFlowCoordinator.DismissFlowCoordinator(this);
+            var dismiss = typeof(FlowCoordinator).GetMethod(
+                "DismissFlowCoordinator",
+                BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic);
+            dismiss?.Invoke(_mainFlowCoordinator, new object[]
+            {
+                this,
+                ViewController.AnimationDirection.Horizontal,
+                null,
+                false
+            });
         }
     }
 }

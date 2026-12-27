@@ -260,11 +260,17 @@ try {
     Assert-True "FullBodyTrackerManager types found" ($null -ne $fbtType -and $null -ne $roleType -and $null -ne $sampleType)
 
     $classifyName = $fbtType.GetMethod("ClassifyTrackerRoleByName", [System.Reflection.BindingFlags]"Public,Static")
-    Assert-True "ClassifyTrackerRoleByName maps named SlimeVR/VDXR trackers & leaves generic None" (
+    Assert-True "ClassifyTrackerRoleByName maps ALL FBT brands (SlimeVR, VDXR, Vive, HaritoraX, Mocopi, PICO, VMC, Elbows) & leaves generic None" (
         ($classifyName.Invoke($null, @("SlimeVR Waist")).ToString() -eq "Waist") -and
         ($classifyName.Invoke($null, @("VDXR Left Foot")).ToString() -eq "LeftFoot") -and
         ($classifyName.Invoke($null, @("OpenXR Right Ankle")).ToString() -eq "RightFoot") -and
-        ($classifyName.Invoke($null, @("Left Knee Tracker")).ToString() -eq "LeftKnee") -and
+        ($classifyName.Invoke($null, @("HaritoraX Left Knee")).ToString() -eq "LeftKnee") -and
+        ($classifyName.Invoke($null, @("Mocopi R_Ankle")).ToString() -eq "RightFoot") -and
+        ($classifyName.Invoke($null, @("PICO Motion Tracker Left")).ToString() -eq "LeftFoot") -and
+        ($classifyName.Invoke($null, @("PICO Motion Tracker Right")).ToString() -eq "RightFoot") -and
+        ($classifyName.Invoke($null, @("vive_tracker_waist VIVE Tracker 3.0")).ToString() -eq "Waist") -and
+        ($classifyName.Invoke($null, @("SlimeVR Left Elbow")).ToString() -eq "LeftElbow") -and
+        ($classifyName.Invoke($null, @("HaritoraX Right Elbow")).ToString() -eq "RightElbow") -and
         ($classifyName.Invoke($null, @("Chest Tracker")).ToString() -eq "Chest") -and
         ($classifyName.Invoke($null, @("VIVE Tracker 3.0 MV")).ToString() -eq "None")
     )
@@ -274,33 +280,129 @@ try {
     $charTracked = [UnityEngine.XR.InputDeviceCharacteristics]::TrackedDevice
     $charHmd = [UnityEngine.XR.InputDeviceCharacteristics]::HeadMounted
     $charCtrl = [UnityEngine.XR.InputDeviceCharacteristics]::Controller
-    Assert-True "IsIgnoredNonTrackerDevice ignores HMD/Controllers/BaseStations and accepts Vive/SlimeVR trackers" (
+    Assert-True "IsIgnoredNonTrackerDevice ignores HMD/Controllers/BaseStations and accepts all tracker brands (incl. Camera/Touch trackers)" (
         ([bool]$isIgnored.Invoke($null, @("Meta Quest 3", $charHmd))) -and
         ([bool]$isIgnored.Invoke($null, @("Touch Controller", $charCtrl))) -and
         ([bool]$isIgnored.Invoke($null, @("SteamVR Base Station 2.0", $charTracked))) -and
         (-not [bool]$isIgnored.Invoke($null, @("VIVE Tracker 3.0 MV", $charTracked))) -and
-        (-not [bool]$isIgnored.Invoke($null, @("SlimeVR Waist", $charTracked)))
+        (-not [bool]$isIgnored.Invoke($null, @("SlimeVR Waist", $charTracked))) -and
+        (-not [bool]$isIgnored.Invoke($null, @("HaritoraX Wireless", $charTracked))) -and
+        (-not [bool]$isIgnored.Invoke($null, @("Tundra Tracker", $charTracked))) -and
+        (-not [bool]$isIgnored.Invoke($null, @("PICO Motion Tracker Left", $charTracked))) -and
+        (-not [bool]$isIgnored.Invoke($null, @("AprilTag Camera Tracker", $charTracked)))
     )
 
-    # Spatial auto-assignment for 3 generic Vive Trackers (Waist + LeftFoot + RightFoot)
+    # Spatial auto-assignment for 8 generic unlabeled trackers (Waist + L/R Feet + L/R Knees + Chest + L/R Elbows)
     $listSampleType = [System.Collections.Generic.List`1].MakeGenericType($sampleType)
     $samplesList = [Activator]::CreateInstance($listSampleType)
 
-    $s1 = [Activator]::CreateInstance($sampleType); $s1.Id = "T_WAIST"; $s1.DeviceName = "VIVE Tracker 3.0 MV"; $s1.WorldPos = [UnityEngine.Vector3]::new(0.0, 0.92, 0.0); $s1.WorldRot = [UnityEngine.Quaternion]::identity; $s1.IsTracked = $true
-    $s2 = [Activator]::CreateInstance($sampleType); $s2.Id = "T_LFOOT"; $s2.DeviceName = "VIVE Tracker 3.0 MV"; $s2.WorldPos = [UnityEngine.Vector3]::new(-0.15, 0.12, 0.05); $s2.WorldRot = [UnityEngine.Quaternion]::identity; $s2.IsTracked = $true
-    $s3 = [Activator]::CreateInstance($sampleType); $s3.Id = "T_RFOOT"; $s3.DeviceName = "VIVE Tracker 3.0 MV"; $s3.WorldPos = [UnityEngine.Vector3]::new(0.16, 0.11, 0.04); $s3.WorldRot = [UnityEngine.Quaternion]::identity; $s3.IsTracked = $true
-    $samplesList.Add($s1); $samplesList.Add($s2); $samplesList.Add($s3)
+    $s1 = [Activator]::CreateInstance($sampleType); $s1.Id = "T_WAIST";  $s1.DeviceName = "VIVE Tracker 3.0 MV"; $s1.WorldPos = [UnityEngine.Vector3]::new(0.0, 0.92, 0.0);   $s1.WorldRot = [UnityEngine.Quaternion]::identity; $s1.IsTracked = $true
+    $s2 = [Activator]::CreateInstance($sampleType); $s2.Id = "T_LFOOT";  $s2.DeviceName = "VIVE Tracker 3.0 MV"; $s2.WorldPos = [UnityEngine.Vector3]::new(-0.15, 0.12, 0.05); $s2.WorldRot = [UnityEngine.Quaternion]::identity; $s2.IsTracked = $true
+    $s3 = [Activator]::CreateInstance($sampleType); $s3.Id = "T_RFOOT";  $s3.DeviceName = "VIVE Tracker 3.0 MV"; $s3.WorldPos = [UnityEngine.Vector3]::new(0.16, 0.11, 0.04);  $s3.WorldRot = [UnityEngine.Quaternion]::identity; $s3.IsTracked = $true
+    $s4 = [Activator]::CreateInstance($sampleType); $s4.Id = "T_LKNEE";  $s4.DeviceName = "Tundra Tracker";      $s4.WorldPos = [UnityEngine.Vector3]::new(-0.14, 0.52, 0.08); $s4.WorldRot = [UnityEngine.Quaternion]::identity; $s4.IsTracked = $true
+    $s5 = [Activator]::CreateInstance($sampleType); $s5.Id = "T_RKNEE";  $s5.DeviceName = "Tundra Tracker";      $s5.WorldPos = [UnityEngine.Vector3]::new(0.14, 0.52, 0.08);  $s5.WorldRot = [UnityEngine.Quaternion]::identity; $s5.IsTracked = $true
+    $s6 = [Activator]::CreateInstance($sampleType); $s6.Id = "T_CHEST";  $s6.DeviceName = "Tundra Tracker";      $s6.WorldPos = [UnityEngine.Vector3]::new(0.0, 1.30, 0.05);   $s6.WorldRot = [UnityEngine.Quaternion]::identity; $s6.IsTracked = $true
+    $s7 = [Activator]::CreateInstance($sampleType); $s7.Id = "T_LELBOW"; $s7.DeviceName = "Tundra Tracker";      $s7.WorldPos = [UnityEngine.Vector3]::new(-0.36, 1.18, -0.05);$s7.WorldRot = [UnityEngine.Quaternion]::identity; $s7.IsTracked = $true
+    $s8 = [Activator]::CreateInstance($sampleType); $s8.Id = "T_RELBOW"; $s8.DeviceName = "Tundra Tracker";      $s8.WorldPos = [UnityEngine.Vector3]::new(0.36, 1.18, -0.05); $s8.WorldRot = [UnityEngine.Quaternion]::identity; $s8.IsTracked = $true
+    $samplesList.Add($s1); $samplesList.Add($s2); $samplesList.Add($s3); $samplesList.Add($s4)
+    $samplesList.Add($s5); $samplesList.Add($s6); $samplesList.Add($s7); $samplesList.Add($s8)
 
     $dictRoleType = [System.Collections.Generic.Dictionary`2].MakeGenericType([string], $roleType)
     $roleMap = [Activator]::CreateInstance($dictRoleType)
     $assignSpatially = $fbtType.GetMethod("AssignRolesSpatially", [System.Reflection.BindingFlags]"Public,Static")
     $assignSpatially.Invoke($null, @($samplesList, [UnityEngine.Vector3]::new(0.0, 1.65, 0.0), [UnityEngine.Vector3]::new(0.0, 0.0, 1.0), $roleMap)) | Out-Null
 
-    Assert-True "AssignRolesSpatially assigns generic 3-tracker FBT cleanly (Waist, LeftFoot, RightFoot)" (
+    Assert-True "AssignRolesSpatially assigns generic 8-point FBT cleanly (Waist, L/R Feet, L/R Knees, Chest, L/R Elbows)" (
         ($roleMap["T_WAIST"].ToString() -eq "Waist") -and
         ($roleMap["T_LFOOT"].ToString() -eq "LeftFoot") -and
-        ($roleMap["T_RFOOT"].ToString() -eq "RightFoot")
-    ) "got W=$($roleMap['T_WAIST']) L=$($roleMap['T_LFOOT']) R=$($roleMap['T_RFOOT'])"
+        ($roleMap["T_RFOOT"].ToString() -eq "RightFoot") -and
+        ($roleMap["T_LKNEE"].ToString() -eq "LeftKnee") -and
+        ($roleMap["T_RKNEE"].ToString() -eq "RightKnee") -and
+        ($roleMap["T_CHEST"].ToString() -eq "Chest") -and
+        ($roleMap["T_LELBOW"].ToString() -eq "LeftElbow") -and
+        ($roleMap["T_RELBOW"].ToString() -eq "RightElbow")
+    ) "got W=$($roleMap['T_WAIST']) L=$($roleMap['T_LFOOT']) R=$($roleMap['T_RFOOT']) C=$($roleMap['T_CHEST']) EL=$($roleMap['T_LELBOW']) ER=$($roleMap['T_RELBOW'])"
+
+    # ------------------------------------------------------------------
+    # Test 5c5: Universal OSC/VMC FBT Receiver & OpenVR Matrix Conversion
+    # ------------------------------------------------------------------
+    function Build-OscString([string]$s) {
+        $b = [System.Text.Encoding]::UTF8.GetBytes($s)
+        $pad = 4 - ($b.Length % 4)
+        $out = New-Object byte[] ($b.Length + $pad)
+        [Array]::Copy($b, $out, $b.Length)
+        return ,$out
+    }
+    function Build-OscFloat([float]$v) {
+        $b = [BitConverter]::GetBytes($v)
+        [Array]::Reverse($b)
+        return ,$b
+    }
+    function Build-OscInt32([int]$v) {
+        $b = [BitConverter]::GetBytes($v)
+        [Array]::Reverse($b)
+        return ,$b
+    }
+    function Build-OscMsg([string]$addr, [string]$tags, [object[]]$vals) {
+        $ms = New-Object System.IO.MemoryStream
+        $a = Build-OscString $addr; $ms.Write($a, 0, $a.Length)
+        $t = Build-OscString $tags; $ms.Write($t, 0, $t.Length)
+        for ($k = 0; $k -lt $vals.Length; $k++) {
+            $ch = $tags[$k + 1]
+            if ($ch -eq 's') { $sb = Build-OscString ([string]$vals[$k]); $ms.Write($sb, 0, $sb.Length) }
+            elseif ($ch -eq 'f') { $fb = Build-OscFloat ([float]$vals[$k]); $ms.Write($fb, 0, $fb.Length) }
+        }
+        return ,$ms.ToArray()
+    }
+
+    $oscType = $bsAsm.GetType("VRC2BeatSaber.IK.OscFullBodyReceiver")
+    $oscInst = [Activator]::CreateInstance($oscType)
+    $nowTicks = [DateTime]::UtcNow.Ticks
+
+    # Feed VRChat OSC tracker messages inside a #bundle (SlimeVR / HaritoraX / Mocopi / PICO / Standable format!)
+    $mHipPos = Build-OscMsg "/tracking/trackers/hip/position" ",fff" @([float]0.0, [float]0.95, [float]0.10)
+    $mHipRot = Build-OscMsg "/tracking/trackers/hip/rotation" ",fff" @([float]0.0, [float]90.0, [float]0.0)
+    $mLfPos  = Build-OscMsg "/tracking/trackers/1/position"   ",fff" @([float]-0.15, [float]0.10, [float]0.05)
+    $mVmcTra = Build-OscMsg "/VMC/Ext/Tra/Pos" ",sfffffff" @("Mocopi_RightFoot", [float]0.16, [float]0.11, [float]0.04, [float]0.0, [float]0.0, [float]0.0, [float]1.0)
+    $mVmcBone = Build-OscMsg "/VMC/Ext/Bone/Pos" ",sfffffff" @("LeftLowerArm", [float]-0.35, [float]1.20, [float]-0.05, [float]0.0, [float]0.0, [float]0.0, [float]1.0)
+    $mVmcIgn = Build-OscMsg "/VMC/Ext/Bone/Pos" ",sfffffff" @("LeftIndexProximal", [float]-0.5, [float]1.0, [float]0.2, [float]0.0, [float]0.0, [float]0.0, [float]1.0)
+
+    $bMs = New-Object System.IO.MemoryStream
+    $bHdr = Build-OscString "#bundle"; $bMs.Write($bHdr, 0, $bHdr.Length)
+    $zero8 = New-Object byte[] 8; $bMs.Write($zero8, 0, 8)
+    foreach ($msg in @($mHipPos, $mHipRot, $mLfPos, $mVmcTra, $mVmcBone, $mVmcIgn)) {
+        $lenB = Build-OscInt32 $msg.Length; $bMs.Write($lenB, 0, 4)
+        $bMs.Write($msg, 0, $msg.Length)
+    }
+    $bundleBytes = $bMs.ToArray()
+    $handledCount = [int]$oscInst.IngestOscPacket($bundleBytes, 0, $bundleBytes.Length, $nowTicks)
+
+    $oscSamples = [Activator]::CreateInstance($listSampleType)
+    $copiedOsc = [int]$oscInst.CopyActiveSamples($nowTicks, [UnityEngine.Vector3]::zero, [UnityEngine.Quaternion]::identity, $oscSamples)
+    Assert-True "OscFullBodyReceiver parses nested #bundle with VRChat OSC + VMC trackers & ignores finger bones" (
+        $handledCount -eq 5 -and $copiedOsc -eq 4
+    ) "handled=$handledCount copied=$copiedOsc"
+    $oscInst.Dispose()
+
+    # OpenVR right-handed -> Unity left-handed matrix conversion test (Z-flip + identity rotation)
+    $ovrType = $bsAsm.GetType("VRC2BeatSaber.IK.OpenVrDirectTrackerReader")
+    $matType = $bsAsm.GetType("VRC2BeatSaber.IK.OpenVrDirectTrackerReader+HmdMatrix34")
+    $convOvr = $ovrType.GetMethod("ConvertOpenVrMatrixToUnity", [System.Reflection.BindingFlags]"Public,Static")
+    $m34 = [Activator]::CreateInstance($matType)
+    $m34.m0 = 1.0; $m34.m5 = 1.0; $m34.m10 = 1.0
+    $m34.m3 = 0.25; $m34.m7 = 0.90; $m34.m11 = -0.50
+    $ovrArgs = [System.Array]::CreateInstance([object], 3)
+    $ovrArgs[0] = $m34
+    $ovrArgs[1] = [UnityEngine.Vector3]::zero
+    $ovrArgs[2] = [UnityEngine.Quaternion]::identity
+    $convOvr.Invoke($null, $ovrArgs) | Out-Null
+    $uPos = $ovrArgs[1]; $uRot = $ovrArgs[2]
+    Assert-True "OpenVrDirectTrackerReader converts OpenVR right-handed pose to Unity left-handed (+Z flip)" (
+        [Math]::Abs($uPos.x - 0.25) -lt 0.001 -and
+        [Math]::Abs($uPos.y - 0.90) -lt 0.001 -and
+        [Math]::Abs($uPos.z - 0.50) -lt 0.001 -and
+        [Math]::Abs($uRot.w) -gt 0.999
+    ) "pos=($($uPos.x),$($uPos.y),$($uPos.z)) rotW=$($uRot.w)"
 
     # XR-to-World horizontal RoomAdjust transform (90 deg room yaw + offset, ignoring head pitch)
     $computeXrToW = $fbtType.GetMethod("ComputeXrToWorldTransform", [System.Reflection.BindingFlags]"Public,Static")

@@ -152,6 +152,11 @@ namespace VRC2BeatSaber.IK
         public void ResetFullBodyTracking()
         {
             _fbt.ResetAssignmentsAndOffsets();
+            var cfg = PluginConfig.Instance;
+            _fbt.EnsureBackendState(
+                cfg != null && cfg.EnableFullBodyTracking,
+                cfg?.FbtTrackingSource ?? "Auto",
+                cfg?.FbtOscPort ?? OscFullBodyReceiver.DefaultOscPort);
         }
 
         private Coroutine _calibrationCoroutine;
@@ -215,6 +220,7 @@ namespace VRC2BeatSaber.IK
 
         private void OnDestroy()
         {
+            _fbt.Dispose();
             RestoreHeadAfterCamera();
             for (int i = 0; i < _fpMeshSwaps.Count; i++)
             {
@@ -403,7 +409,9 @@ namespace VRC2BeatSaber.IK
                     Vector3 idealHip = new Vector3(standRoot.x, wFloor + _avatarHipHeight * bodyScale, standRoot.z);
                     Vector3 idealL = new Vector3(standRoot.x, wFloor + _leftFootRestY * bodyScale, standRoot.z) + standYaw * new Vector3(_leftFootRestX * bodyScale, 0f, 0f);
                     Vector3 idealR = new Vector3(standRoot.x, wFloor + _rightFootRestY * bodyScale, standRoot.z) + standYaw * new Vector3(_rightFootRestX * bodyScale, 0f, 0f);
-                    calibratedFbt = _fbt.CalibrateFromCurrentStandingPose(fbtHPos, fbtHRot, standYaw, idealHip, idealL, idealR);
+                    calibratedFbt = _fbt.CalibrateFromCurrentStandingPose(
+                        fbtHPos, fbtHRot, standYaw, idealHip, idealL, idealR,
+                        cfg.FbtTrackingSource, cfg.FbtOscPort);
                 }
 
                 string okMsg = ModLocalization.Fmt("cal_ok", cfg.CalibratedPlayerHeight, bodyScale, cfg.ArmScaleMultiplier);
@@ -978,7 +986,8 @@ namespace VRC2BeatSaber.IK
         {
             var cfg = PluginConfig.Instance;
             bool inMenu = _playerTransforms == null;
-            bool shouldShow = cfg == null || (cfg.Enabled && (!inMenu || cfg.ShowInMenu));
+            bool disabledForFpfc = cfg != null && cfg.DisableInFpfc && Integration.CameraFixController.IsFpfcModeActive();
+            bool shouldShow = !disabledForFpfc && (cfg == null || (cfg.Enabled && (!inMenu || cfg.ShowInMenu)));
 
             SetAvatarRenderersVisible(shouldShow);
             if (!shouldShow) return;
@@ -1062,7 +1071,12 @@ namespace VRC2BeatSaber.IK
                 Vector3 idealRightForFbt = new Vector3(rootPos.x, worldFloorY + _rightFootRestY * scale, rootPos.z)
                                            + bodyYawRot * new Vector3(_rightFootRestX * scale, 0f, 0f);
 
-                _fbt.UpdateTrackers(Time.time, headPos, headRot, bodyYawRot, idealHipForFbt, idealLeftForFbt, idealRightForFbt, out fbtPose);
+                _fbt.UpdateTrackers(
+                    Time.time, headPos, headRot, bodyYawRot,
+                    idealHipForFbt, idealLeftForFbt, idealRightForFbt,
+                    out fbtPose,
+                    cfg.FbtTrackingSource,
+                    cfg.FbtOscPort);
 
                 if (fbtPose.HasWaist)
                 {
@@ -1077,6 +1091,10 @@ namespace VRC2BeatSaber.IK
                     rootPos.x = fbtPose.WaistPos.x;
                     rootPos.z = fbtPose.WaistPos.z;
                 }
+            }
+            else if (_fbt.IsOscListening)
+            {
+                _fbt.EnsureBackendState(false, null, OscFullBodyReceiver.DefaultOscPort);
             }
 
             transform.position = rootPos;
@@ -1252,8 +1270,12 @@ namespace VRC2BeatSaber.IK
                 ApplyDynamicArmReach(_rightShoulder, _rightUpperArm, _rightLowerArm, _rightHand, rightTargetPos, armScale, in _rightArmRig);
             }
 
-            Vector3 leftElbowPole = rootPos + bodyYawRot * new Vector3(-0.65f * scale, 0.85f * scale, -0.55f * scale);
-            Vector3 rightElbowPole = rootPos + bodyYawRot * new Vector3(0.65f * scale, 0.85f * scale, -0.55f * scale);
+            Vector3 leftElbowPole = (useFbt && fbtPose.HasLeftElbow)
+                ? fbtPose.LeftElbowPos
+                : (rootPos + bodyYawRot * new Vector3(-0.65f * scale, 0.85f * scale, -0.55f * scale));
+            Vector3 rightElbowPole = (useFbt && fbtPose.HasRightElbow)
+                ? fbtPose.RightElbowPos
+                : (rootPos + bodyYawRot * new Vector3(0.65f * scale, 0.85f * scale, -0.55f * scale));
 
             SolveTwoBoneIK(_leftUpperArm, _leftLowerArm, _leftHand, leftTargetPos, leftElbowPole, in _leftArmRig);
             if (_leftHand != null)
@@ -2173,6 +2195,7 @@ namespace VRC2BeatSaber.IK
             if (cam == null || cam.cullingMask == 0 || !_renderersVisible) return;
             var cfg = PluginConfig.Instance;
             if (cfg == null || !cfg.Enabled) return;
+            if (cfg.DisableInFpfc && Integration.CameraFixController.IsFpfcModeActive()) return;
 
             byte camKind = GetCameraKindCached(cam);
             if (camKind == 1) return; // VRC2BS_MirrorCamera isolates layer 30 and always renders full head

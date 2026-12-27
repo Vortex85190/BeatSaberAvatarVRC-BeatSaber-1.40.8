@@ -22,6 +22,7 @@ namespace VRC2BeatSaber.Avatar
 
         public VrcAvatarMirror Mirror { get; private set; }
         public VrcAvatarMiniaturePreview MiniaturePreview { get; private set; }
+        public CameraFixController CameraFix { get; private set; }
         private GameObject _menuVisualsHost;
 
         public event Action OnAvatarChanged;
@@ -66,15 +67,18 @@ namespace VRC2BeatSaber.Avatar
             UnityEngine.Object.DontDestroyOnLoad(_menuVisualsHost);
             Mirror = _menuVisualsHost.AddComponent<VrcAvatarMirror>();
             MiniaturePreview = _menuVisualsHost.AddComponent<VrcAvatarMiniaturePreview>();
+            CameraFix = _menuVisualsHost.AddComponent<CameraFixController>();
         }
 
         public void SetModMenuOpen(bool open)
         {
             EnsureMenuVisuals();
+            var cfg = PluginConfig.Instance;
+            bool disabledForFpfc = cfg != null && cfg.DisableInFpfc && CameraFixController.IsFpfcModeActive();
             Mirror.SetAvatarTarget(CurrentAvatar?.RootObject?.transform);
-            Mirror.SetKeepInMainMenu(PluginConfig.Instance != null && PluginConfig.Instance.ShowMenuMirrorPreview);
-            Mirror.SetMenuOpen(open);
-            MiniaturePreview.SetMenuOpen(open, CurrentAvatar);
+            Mirror.SetKeepInMainMenu(!disabledForFpfc && cfg != null && cfg.ShowMenuMirrorPreview);
+            Mirror.SetMenuOpen(open && !disabledForFpfc);
+            MiniaturePreview.SetMenuOpen(open && !disabledForFpfc, CurrentAvatar);
         }
 
         public void SyncMirrorPreference()

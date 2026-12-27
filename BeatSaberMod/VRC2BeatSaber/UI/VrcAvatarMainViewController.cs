@@ -52,6 +52,12 @@ namespace VRC2BeatSaber.UI
         [UIValue("CalibrationModes")]
         public List<object> CalibrationModes { get; } = new List<object> { "Auto", "Manuel" };
 
+        [UIValue("FbtSourceChoices")]
+        public List<object> FbtSourceChoices { get; } = new List<object> { "Auto", "OpenXR", "SteamVR", "OSC" };
+
+        [UIValue("FbtOscPortChoices")]
+        public List<object> FbtOscPortChoices { get; } = new List<object> { "9000 (VRChat)", "39539 (VMC)", "9005" };
+
         [UIValue("QualityPresets")]
         public List<object> QualityPresets { get; } = new List<object> { "Basse", "Moyenne", "Haute", "Ultra" };
 
@@ -191,7 +197,7 @@ namespace VRC2BeatSaber.UI
             NotifyPropertyChanged(nameof(AvatarChoices));
             if (_avatarDropdown != null)
             {
-                _avatarDropdown.Values = AvatarChoices;
+                VrcAvatarUI.SetDropdownValues(_avatarDropdown, AvatarChoices);
                 _avatarDropdown.UpdateChoices();
                 _avatarDropdown.Value = SelectedAvatar;
             }
@@ -213,7 +219,7 @@ namespace VRC2BeatSaber.UI
             NotifyPropertyChanged(nameof(MicrophoneChoices));
             if (_micDropdown != null)
             {
-                _micDropdown.Values = MicrophoneChoices;
+                VrcAvatarUI.SetDropdownValues(_micDropdown, MicrophoneChoices);
                 _micDropdown.UpdateChoices();
                 _micDropdown.Value = SelectedMicrophone;
             }
@@ -245,6 +251,8 @@ namespace VRC2BeatSaber.UI
             NotifyPropertyChanged(nameof(EnableDynamicArmStretch));
             NotifyPropertyChanged(nameof(EnableWalkAnimation));
             NotifyPropertyChanged(nameof(EnableFullBodyTracking));
+            NotifyPropertyChanged(nameof(FbtTrackingSource));
+            NotifyPropertyChanged(nameof(FbtOscPortChoice));
             NotifyPropertyChanged(nameof(EnableTailFloorCollider));
             NotifyPropertyChanged(nameof(TailPitchOffset));
             NotifyPropertyChanged(nameof(TailYawOffset));
@@ -648,6 +656,44 @@ namespace VRC2BeatSaber.UI
             }
         }
 
+        [UIValue("FbtTrackingSource")]
+        public string FbtTrackingSource
+        {
+            get => IK.FullBodyTrackerManager.NormalizeSourceMode(PluginConfig.Instance.FbtTrackingSource);
+            set
+            {
+                PluginConfig.Instance.FbtTrackingSource = IK.FullBodyTrackerManager.NormalizeSourceMode(value);
+                PluginConfig.Instance.Changed();
+                _manager?.CurrentAvatar?.IKController?.ResetFullBodyTracking();
+                NotifyPropertyChanged(nameof(CalibrationLiveText));
+            }
+        }
+
+        [UIValue("FbtOscPortChoice")]
+        public string FbtOscPortChoice
+        {
+            get
+            {
+                int port = PluginConfig.Instance.FbtOscPort;
+                if (port == 39539) return "39539 (VMC)";
+                if (port == 9005) return "9005";
+                return "9000 (VRChat)";
+            }
+            set
+            {
+                int parsed = 9000;
+                if (!string.IsNullOrEmpty(value))
+                {
+                    if (value.StartsWith("39539", StringComparison.Ordinal)) parsed = 39539;
+                    else if (value.StartsWith("9005", StringComparison.Ordinal)) parsed = 9005;
+                }
+                PluginConfig.Instance.FbtOscPort = parsed;
+                PluginConfig.Instance.Changed();
+                _manager?.CurrentAvatar?.IKController?.ResetFullBodyTracking();
+                NotifyPropertyChanged(nameof(CalibrationLiveText));
+            }
+        }
+
         [UIValue("EnableLipSync")]
         public bool EnableLipSync
         {
@@ -879,6 +925,34 @@ namespace VRC2BeatSaber.UI
                 PluginConfig.Instance.Changed();
                 _manager?.SyncMirrorPreference();
             }
+        }
+
+        [UIValue("DisableInFpfc")]
+        public bool DisableInFpfc
+        {
+            get => PluginConfig.Instance.DisableInFpfc;
+            set { PluginConfig.Instance.DisableInFpfc = value; PluginConfig.Instance.Changed(); }
+        }
+
+        [UIValue("FixTransparentCameras")]
+        public bool FixTransparentCameras
+        {
+            get => PluginConfig.Instance.FixTransparentCameras;
+            set { PluginConfig.Instance.FixTransparentCameras = value; PluginConfig.Instance.Changed(); }
+        }
+
+        [UIValue("ForceFpfcFov")]
+        public bool ForceFpfcFov
+        {
+            get => PluginConfig.Instance.ForceFpfcFov;
+            set { PluginConfig.Instance.ForceFpfcFov = value; PluginConfig.Instance.Changed(); }
+        }
+
+        [UIValue("FpfcFov")]
+        public float FpfcFov
+        {
+            get => PluginConfig.Instance.FpfcFov;
+            set { PluginConfig.Instance.FpfcFov = value; PluginConfig.Instance.Changed(); }
         }
 
         [UIValue("AvatarBrightness")]

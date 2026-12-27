@@ -121,10 +121,24 @@ namespace VRC2BeatSaber.UI
             Notify(nameof(AvatarChoices));
             if (_quickAvatarDropdown != null)
             {
-                _quickAvatarDropdown.Values = AvatarChoices;
+                SetDropdownValues(_quickAvatarDropdown, AvatarChoices);
                 _quickAvatarDropdown.UpdateChoices();
                 _quickAvatarDropdown.Value = SelectedAvatar;
             }
+        }
+
+        internal static void SetDropdownValues(DropDownListSetting dropdown, List<object> values)
+        {
+            if (dropdown == null) return;
+            var t = dropdown.GetType();
+            var prop = t.GetProperty("Values") ?? t.GetProperty("values");
+            if (prop != null && prop.CanWrite)
+            {
+                prop.SetValue(dropdown, values);
+                return;
+            }
+            var field = t.GetField("values");
+            field?.SetValue(dropdown, values);
         }
 
         [UIAction("ReloadAvatars")]
@@ -257,6 +271,40 @@ namespace VRC2BeatSaber.UI
                 PluginConfig.Instance.Changed();
                 _manager.SyncMirrorPreference();
             }
+        }
+
+        [UIValue("DisableInFpfc")]
+        public bool DisableInFpfc
+        {
+            get => PluginConfig.Instance.DisableInFpfc;
+            set { PluginConfig.Instance.DisableInFpfc = value; PluginConfig.Instance.Changed(); }
+        }
+
+        [UIValue("FixTransparentCameras")]
+        public bool FixTransparentCameras
+        {
+            get => PluginConfig.Instance.FixTransparentCameras;
+            set { PluginConfig.Instance.FixTransparentCameras = value; PluginConfig.Instance.Changed(); }
+        }
+
+        [UIValue("ForceFpfcFov")]
+        public bool ForceFpfcFov
+        {
+            get => PluginConfig.Instance.ForceFpfcFov;
+            set { PluginConfig.Instance.ForceFpfcFov = value; PluginConfig.Instance.Changed(); }
+        }
+
+        [UIValue("FpfcFov")]
+        public float FpfcFov
+        {
+            get => PluginConfig.Instance.FpfcFov;
+            set { PluginConfig.Instance.FpfcFov = value; PluginConfig.Instance.Changed(); }
+        }
+
+        [UIAction("OpenFullSettings")]
+        public void OpenFullSettings()
+        {
+            OpenMainMenu();
         }
 
         private void Notify([CallerMemberName] string propName = null)

@@ -205,7 +205,8 @@ namespace VRC2BeatSaber.Audio
         private void LateUpdate()
         {
             var cfg = PluginConfig.Instance;
-            if (cfg != null && !cfg.EnableLipSync)
+            bool disabledForFpfc = cfg != null && cfg.DisableInFpfc && Integration.CameraFixController.IsFpfcModeActive();
+            if (disabledForFpfc || (cfg != null && !cfg.EnableLipSync))
             {
                 if (_micRunning) StopMicrophone();
                 return;
@@ -222,13 +223,13 @@ namespace VRC2BeatSaber.Audio
             if (_sampleTimer >= MicSampleInterval)
             {
                 _sampleTimer = 0f;
-                int micPos = Microphone.GetPosition(_activeDevice);
-                if (micPos >= 0 && _micClip != null)
+                int micPos = !string.IsNullOrEmpty(_activeDevice) ? Microphone.GetPosition(_activeDevice) : -1;
+                if (micPos > 0 && _micClip != null && _micClip.samples > AnalysisWindow && Microphone.IsRecording(_activeDevice))
                 {
                     int startPos = micPos - AnalysisWindow;
                     if (startPos < 0) startPos += _micClip.samples;
 
-                    if (_micClip.GetData(_samples, startPos))
+                    if (startPos >= 0 && startPos < _micClip.samples && _micClip.GetData(_samples, startPos))
                     {
                         float sumSq = 0f;
                         int zeroCrossings = 0;

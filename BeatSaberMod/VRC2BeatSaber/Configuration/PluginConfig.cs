@@ -25,6 +25,10 @@ namespace VRC2BeatSaber.Configuration
         public virtual bool HideHeadInFirstPerson { get; set; } = true;
         public virtual bool ShowInMenu { get; set; } = true;
         public virtual bool ShowMenuMirrorPreview { get; set; } = false;
+        public virtual bool FixTransparentCameras { get; set; } = true;
+        public virtual bool ForceFpfcFov { get; set; } = true;
+        public virtual float FpfcFov { get; set; } = 90.0f;
+        public virtual bool DisableInFpfc { get; set; } = true;
 
         // Scale & Calibration (Auto / Manuel - unified 1-button T-Pose!)
         public virtual string CalibrationMode { get; set; } = "Auto";
@@ -46,6 +50,8 @@ namespace VRC2BeatSaber.Configuration
         public virtual bool EnableDynamicArmStretch { get; set; } = true;
         public virtual bool EnableWalkAnimation { get; set; } = true;
         public virtual bool EnableFullBodyTracking { get; set; } = false;
+        public virtual string FbtTrackingSource { get; set; } = "Auto"; // "Auto", "OpenXR", "SteamVR", "OSC"
+        public virtual int FbtOscPort { get; set; } = 9000; // 9000 = VRChat OSC standard, 39539 = VMC standard
 
         // Microphone LipSync (mouth moves when talking!)
         public virtual bool EnableLipSync { get; set; } = true;

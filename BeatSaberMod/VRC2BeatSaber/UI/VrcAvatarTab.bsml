@@ -24,5 +24,13 @@
     <toggle-setting text="Auto-désactiver CustomAvatars" value="AutoToggleCustomAvatars" apply-on-change="true" />
     <toggle-setting text="Masquer tête en 1ère pers." value="HideHeadInFirstPerson" apply-on-change="true" />
     <toggle-setting text="Miroir 3D (Menu)" value="ShowMenuMirrorPreview" apply-on-change="true" />
+    <toggle-setting text="Désactiver en mode FPFC" value="DisableInFpfc" apply-on-change="true" />
+    <toggle-setting text="Caméras opaques (Camera2)" value="FixTransparentCameras" apply-on-change="true" />
+    <toggle-setting text="Forcer FOV caméra en FPFC" value="ForceFpfcFov" apply-on-change="true" />
+    <slider-setting text="FOV caméra FPFC (°)" value="FpfcFov" min="60" max="120" increment="1" apply-on-change="true" />
+
+    <horizontal pad-top="1" pref-height="10" min-height="10">
+      <button text="Ouvrir réglages complets" on-click="OpenFullSettings" pref-height="8.5" />
+    </horizontal>
   </scrollable-settings-container>
 </bg>

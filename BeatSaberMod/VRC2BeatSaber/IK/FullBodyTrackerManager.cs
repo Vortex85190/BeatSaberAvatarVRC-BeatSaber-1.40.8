@@ -13,7 +13,9 @@ namespace VRC2BeatSaber.IK
         RightFoot = 3,
         LeftKnee = 4,
         RightKnee = 5,
-        Chest = 6
+        Chest = 6,
+        LeftElbow = 7,
+        RightElbow = 8
     }
 
     public struct FullBodyTrackerSample
@@ -49,17 +51,27 @@ namespace VRC2BeatSaber.IK
 
         public bool HasChest;
         public Quaternion ChestRot;
+
+        public bool HasLeftElbow;
+        public Vector3 LeftElbowPos;
+
+        public bool HasRightElbow;
+        public Vector3 RightElbowPos;
     }
 
     /// <summary>
-    /// Zero-dependency, 0-GC-per-frame Full-Body Tracking (FBT) manager for Beat Saber 1.40.8.
-    /// Discovers SteamVR / OpenXR / VDXR / SlimeVR / Vive / Tundra / HaritoraX trackers via
-    /// built-in UnityEngine.XR (InputDevices + XRNode.HardwareTracker fallback), aligns them
-    /// into Beat Saber's room-adjusted world space using the live head delta, auto-assigns
-    /// roles by device name and standing spatial heuristics, and calibrates arbitrary strap
-    /// mounting orientations during T-Pose / standing lock.
+    /// Universal, zero-dependency, 0-GC-per-frame Full-Body Tracking (FBT) manager for Beat Saber 1.40.8.
+    /// Supports ALL major FBT brands & runtimes out of the box via 3 unified built-in backends:
+    /// 1) Unity OpenXR (UnityEngine.XR.InputDevices + XRNode.HardwareTracker): Virtual Desktop (VDXR / Quest 3/Pro IOBT),
+    ///    PICO Motion Trackers, Vive OpenXR, SlimeVR VDXR.
+    /// 2) Dynamic SteamVR / OpenVR Background Reader (0 hard DLL dependency, activates ONLY when vrserver.exe is running):
+    ///    HTC Vive Tracker 1.0/2.0/3.0/Ultimate, Tundra Tracker, SlimeVR SteamVR, HaritoraX SteamVR, Standable, Driver4VR, AprilTag, Kinect.
+    /// 3) Built-in VRChat OSC Trackers + VMC UDP Receiver (default port 9000, 100% SteamVR-free — works with Meta Quest Link,
+    ///    Air Link, VDXR, SteamVR): SlimeVR, Shiftall HaritoraX 1.1/Wireless/2, Sony Mocopi, PICO Motion, HTC Vive Ultimate,
+    ///    Standable, Axis (Refract), Uni-Motion, StonX, Driver4VR, owoTrack, Joy-Con/Phone/Webcam MediaPipe FBT.
+    /// Supports up to 8-point FBT (Waist, Chest, Left/Right Feet, Left/Right Knees, Left/Right Elbows).
     /// </summary>
-    public class FullBodyTrackerManager
+    public class FullBodyTrackerManager : IDisposable
     {
         private struct CachedTrackerDevice
         {
@@ -75,33 +87,84 @@ namespace VRC2BeatSaber.IK
             public Quaternion RotOffset;
         }
 
+        private const int RoleSlotCount = 9; // Indexed by (int)FullBodyRole (0..8)
         private const float DeviceScanIntervalSeconds = 0.5f;
 
         private readonly List<InputDevice> _devicesScratch = new List<InputDevice>(16);
         private readonly List<CachedTrackerDevice> _cachedDevices = new List<CachedTrackerDevice>(12);
         private readonly List<XRNodeState> _nodeStatesScratch = new List<XRNodeState>(16);
-        private readonly List<FullBodyTrackerSample> _rawSamples = new List<FullBodyTrackerSample>(12);
-        private readonly Dictionary<string, FullBodyRole> _lockedRoles = new Dictionary<string, FullBodyRole>(8, StringComparer.Ordinal);
-        private readonly TrackerOffset[] _offsets = new TrackerOffset[7]; // Indexed by (int)FullBodyRole
+        private readonly List<FullBodyTrackerSample> _rawSamples = new List<FullBodyTrackerSample>(16);
+        private readonly Dictionary<string, FullBodyRole> _lockedRoles = new Dictionary<string, FullBodyRole>(12, StringComparer.Ordinal);
+        private readonly TrackerOffset[] _offsets = new TrackerOffset[RoleSlotCount];
+
+        // Multi-brand built-in backends (created/started ONLY when EnableFullBodyTracking == true!)
+        private readonly OscFullBodyReceiver _osc = new OscFullBodyReceiver();
+        private readonly OpenVrDirectTrackerReader _openVr = new OpenVrDirectTrackerReader();
 
         private float _nextScanTime = -10f;
         private bool _hasAutoCalibratedOffsets;
         private string _cachedSummary = "0";
         private int _lastSummaryMask = -1;
+        private string _lastSummaryBackend = "";
+        private string _activeBackendLabel = "";
 
         public int ActiveTrackerCount { get; private set; }
+        public string ActiveBackendLabel => _activeBackendLabel;
         public string ActiveRolesSummary => _cachedSummary;
         public bool HasCalibratedOffsets => _hasAutoCalibratedOffsets;
+        public bool IsOscListening => _osc.IsListening;
+
+        /// <summary>
+        /// Ensures UDP OSC socket and dynamic OpenVR session are ONLY active when FBT is enabled
+        /// and match the selected source mode ("Auto", "OpenXR", "SteamVR", "OSC").
+        /// </summary>
+        public void EnsureBackendState(bool fbtEnabled, string sourceMode, int oscPort)
+        {
+            if (!fbtEnabled)
+            {
+                if (_osc.IsListening) _osc.Stop();
+                if (_openVr.IsConnected) _openVr.Disconnect();
+                ActiveTrackerCount = 0;
+                _activeBackendLabel = "";
+                UpdateSummaryCache(0, "");
+                return;
+            }
+
+            string mode = NormalizeSourceMode(sourceMode);
+            bool wantOsc = mode == "Auto" || mode == "OSC";
+            bool wantSteamVr = mode == "Auto" || mode == "SteamVR";
+
+            if (wantOsc)
+            {
+                int port = oscPort >= 1024 && oscPort <= 65535 ? oscPort : OscFullBodyReceiver.DefaultOscPort;
+                if (!_osc.IsListening || _osc.BoundPort != port)
+                {
+                    _osc.Start(port);
+                }
+            }
+            else if (_osc.IsListening)
+            {
+                _osc.Stop();
+            }
+
+            if (!wantSteamVr && _openVr.IsConnected)
+            {
+                _openVr.Disconnect();
+            }
+        }
 
         public void ResetAssignmentsAndOffsets()
         {
             _lockedRoles.Clear();
             for (int i = 0; i < _offsets.Length; i++)
                 _offsets[i] = default;
+            _osc.ClearSlots();
             _hasAutoCalibratedOffsets = false;
             _nextScanTime = -10f;
             ActiveTrackerCount = 0;
+            _activeBackendLabel = "";
             _lastSummaryMask = -1;
+            _lastSummaryBackend = "";
             _cachedSummary = "0";
         }
 
@@ -116,66 +179,24 @@ namespace VRC2BeatSaber.IK
             Vector3 idealHipWorldPos,
             Vector3 idealLeftFootWorldPos,
             Vector3 idealRightFootWorldPos,
-            out FullBodyPoseSnapshot snapshot)
+            out FullBodyPoseSnapshot snapshot,
+            string sourceMode = "Auto",
+            int oscPort = OscFullBodyReceiver.DefaultOscPort)
         {
             snapshot = default;
 
-            if (currentTime >= _nextScanTime)
-            {
-                _nextScanTime = currentTime + DeviceScanIntervalSeconds;
-                RefreshDeviceCache();
-            }
-
-            // Compute exact XR-to-World horizontal RoomAdjust transform from live HMD
-            Vector3 xrOriginPos = Vector3.zero;
-            Quaternion xrOriginRot = Quaternion.identity;
-            var hmdDev = InputDevices.GetDeviceAtXRNode(XRNode.Head);
-            if (hmdDev.isValid &&
-                hmdDev.TryGetFeatureValue(CommonUsages.devicePosition, out Vector3 xrHeadPos) &&
-                hmdDev.TryGetFeatureValue(CommonUsages.deviceRotation, out Quaternion xrHeadRot))
-            {
-                ComputeXrToWorldTransform(worldHeadPos, worldHeadRot, xrHeadPos, xrHeadRot, out xrOriginPos, out xrOriginRot);
-            }
-
-            // Collect raw tracked poses from cached InputDevices (or HardwareTracker node-state fallback)
-            _rawSamples.Clear();
-            for (int i = 0; i < _cachedDevices.Count; i++)
-            {
-                var cached = _cachedDevices[i];
-                if (!cached.Device.isValid) continue;
-                if (cached.Device.TryGetFeatureValue(CommonUsages.isTracked, out bool tracked) && !tracked)
-                    continue;
-                if (!cached.Device.TryGetFeatureValue(CommonUsages.devicePosition, out Vector3 xrPos))
-                    continue;
-                if (xrPos.sqrMagnitude < 0.0001f)
-                    continue;
-
-                if (!cached.Device.TryGetFeatureValue(CommonUsages.deviceRotation, out Quaternion xrRot))
-                    xrRot = Quaternion.identity;
-
-                _rawSamples.Add(new FullBodyTrackerSample
-                {
-                    Id = cached.Id,
-                    DeviceName = cached.Name,
-                    WorldPos = xrOriginPos + xrOriginRot * xrPos,
-                    WorldRot = xrOriginRot * xrRot,
-                    IsTracked = true
-                });
-            }
-
-            if (_rawSamples.Count == 0)
-            {
-                CollectHardwareTrackerNodeStates(xrOriginPos, xrOriginRot);
-            }
+            EnsureBackendState(true, sourceMode, oscPort);
+            CollectActiveSamplesForMode(currentTime, worldHeadPos, worldHeadRot, sourceMode, out string backendUsed);
+            _activeBackendLabel = backendUsed;
 
             ActiveTrackerCount = _rawSamples.Count;
             if (_rawSamples.Count == 0)
             {
-                UpdateSummaryCache(0);
+                UpdateSummaryCache(0, _osc.IsListening && NormalizeSourceMode(sourceMode) == "OSC" ? "OSC" : "");
                 return;
             }
 
-            // Auto-assign any newly seen trackers without disturbing already-locked tracker roles
+            // Auto-assign any newly seen trackers without disturbing already-locked tracker IDs
             bool anyUnassigned = false;
             for (int i = 0; i < _rawSamples.Count; i++)
             {
@@ -246,10 +267,20 @@ namespace VRC2BeatSaber.IK
                         snapshot.ChestRot = calRot;
                         mask |= 1 << 5;
                         break;
+                    case FullBodyRole.LeftElbow:
+                        snapshot.HasLeftElbow = true;
+                        snapshot.LeftElbowPos = s.WorldPos;
+                        mask |= 1 << 6;
+                        break;
+                    case FullBodyRole.RightElbow:
+                        snapshot.HasRightElbow = true;
+                        snapshot.RightElbowPos = s.WorldPos;
+                        mask |= 1 << 7;
+                        break;
                 }
             }
 
-            UpdateSummaryCache(mask);
+            UpdateSummaryCache(mask, backendUsed);
         }
 
         /// <summary>
@@ -263,14 +294,50 @@ namespace VRC2BeatSaber.IK
             Quaternion bodyYawRot,
             Vector3 idealHipWorldPos,
             Vector3 idealLeftFootWorldPos,
-            Vector3 idealRightFootWorldPos)
+            Vector3 idealRightFootWorldPos,
+            string sourceMode = "Auto",
+            int oscPort = OscFullBodyReceiver.DefaultOscPort)
         {
             _lockedRoles.Clear();
             for (int i = 0; i < _offsets.Length; i++)
                 _offsets[i] = default;
 
-            RefreshDeviceCache();
+            EnsureBackendState(true, sourceMode, oscPort);
+            _nextScanTime = -10f;
+            CollectActiveSamplesForMode(Time.time, worldHeadPos, worldHeadRot, sourceMode, out string backendUsed);
+            _activeBackendLabel = backendUsed;
 
+            ActiveTrackerCount = _rawSamples.Count;
+            if (_rawSamples.Count == 0)
+            {
+                _hasAutoCalibratedOffsets = false;
+                UpdateSummaryCache(0, "");
+                return 0;
+            }
+
+            Vector3 headFwd = worldHeadRot * Vector3.forward;
+            headFwd.y = 0f;
+            headFwd = headFwd.sqrMagnitude > 0.001f ? headFwd.normalized : Vector3.forward;
+            AssignRolesSpatially(_rawSamples, worldHeadPos, headFwd, _lockedRoles);
+
+            CaptureOffsetsFromSamples(_rawSamples, _lockedRoles, bodyYawRot, idealHipWorldPos, idealLeftFootWorldPos, idealRightFootWorldPos);
+            _hasAutoCalibratedOffsets = true;
+            return _lockedRoles.Count;
+        }
+
+        private void CollectActiveSamplesForMode(
+            float currentTime,
+            Vector3 worldHeadPos,
+            Quaternion worldHeadRot,
+            string sourceMode,
+            out string backendUsed)
+        {
+            _rawSamples.Clear();
+            backendUsed = "";
+
+            string mode = NormalizeSourceMode(sourceMode);
+
+            // Compute exact XR-to-World horizontal RoomAdjust transform from live HMD
             Vector3 xrOriginPos = Vector3.zero;
             Quaternion xrOriginRot = Quaternion.identity;
             var hmdDev = InputDevices.GetDeviceAtXRNode(XRNode.Head);
@@ -281,15 +348,67 @@ namespace VRC2BeatSaber.IK
                 ComputeXrToWorldTransform(worldHeadPos, worldHeadRot, xrHeadPos, xrHeadRot, out xrOriginPos, out xrOriginRot);
             }
 
-            _rawSamples.Clear();
+            // 1. Unity OpenXR backend (VDXR, Quest IOBT, PICO Motion, Vive OpenXR)
+            if (mode == "Auto" || mode == "OpenXR")
+            {
+                if (currentTime >= _nextScanTime)
+                {
+                    _nextScanTime = currentTime + DeviceScanIntervalSeconds;
+                    RefreshDeviceCache();
+                }
+
+                CollectUnityXrSamples(xrOriginPos, xrOriginRot);
+                if (_rawSamples.Count > 0)
+                {
+                    backendUsed = "XR";
+                    return;
+                }
+            }
+
+            // 2. Dynamic SteamVR / OpenVR Background backend (Vive 1.0/2.0/3.0/Ultimate, Tundra, SlimeVR/HaritoraX/Standable/Driver4VR SteamVR)
+            if (mode == "Auto" || mode == "SteamVR")
+            {
+                int ovrCount = _openVr.CollectTrackers(currentTime, worldHeadPos, worldHeadRot, xrOriginPos, xrOriginRot, _rawSamples);
+                if (ovrCount > 0)
+                {
+                    backendUsed = "SteamVR";
+                    return;
+                }
+            }
+
+            // 3. Universal VRChat OSC + VMC UDP backend (SlimeVR, HaritoraX, Sony Mocopi, PICO, Vive Ultimate, Standable, Axis, Uni-Motion, Webcam/Phone FBT — 100% SteamVR-free!)
+            if (mode == "Auto" || mode == "OSC")
+            {
+                long nowUtc = DateTime.UtcNow.Ticks;
+                Vector3 oscOriginPos = xrOriginPos;
+                Quaternion oscOriginRot = xrOriginRot;
+
+                if (_osc.TryGetOscHeadPose(nowUtc, out Vector3 oscHeadPos, out Quaternion oscHeadRot))
+                {
+                    ComputeXrToWorldTransform(worldHeadPos, worldHeadRot, oscHeadPos, oscHeadRot, out oscOriginPos, out oscOriginRot);
+                }
+
+                int oscCount = _osc.CopyActiveSamples(nowUtc, oscOriginPos, oscOriginRot, _rawSamples);
+                if (oscCount > 0)
+                {
+                    backendUsed = "OSC";
+                }
+            }
+        }
+
+        private void CollectUnityXrSamples(Vector3 xrOriginPos, Quaternion xrOriginRot)
+        {
             for (int i = 0; i < _cachedDevices.Count; i++)
             {
                 var cached = _cachedDevices[i];
                 if (!cached.Device.isValid) continue;
                 if (cached.Device.TryGetFeatureValue(CommonUsages.isTracked, out bool tracked) && !tracked)
                     continue;
-                if (!cached.Device.TryGetFeatureValue(CommonUsages.devicePosition, out Vector3 xrPos) || xrPos.sqrMagnitude < 0.0001f)
+                if (!cached.Device.TryGetFeatureValue(CommonUsages.devicePosition, out Vector3 xrPos))
                     continue;
+                if (xrPos.sqrMagnitude < 0.0001f)
+                    continue;
+
                 if (!cached.Device.TryGetFeatureValue(CommonUsages.deviceRotation, out Quaternion xrRot))
                     xrRot = Quaternion.identity;
 
@@ -304,24 +423,9 @@ namespace VRC2BeatSaber.IK
             }
 
             if (_rawSamples.Count == 0)
-                CollectHardwareTrackerNodeStates(xrOriginPos, xrOriginRot);
-
-            ActiveTrackerCount = _rawSamples.Count;
-            if (_rawSamples.Count == 0)
             {
-                _hasAutoCalibratedOffsets = false;
-                UpdateSummaryCache(0);
-                return 0;
+                CollectHardwareTrackerNodeStates(xrOriginPos, xrOriginRot);
             }
-
-            Vector3 headFwd = worldHeadRot * Vector3.forward;
-            headFwd.y = 0f;
-            headFwd = headFwd.sqrMagnitude > 0.001f ? headFwd.normalized : Vector3.forward;
-            AssignRolesSpatially(_rawSamples, worldHeadPos, headFwd, _lockedRoles);
-
-            CaptureOffsetsFromSamples(_rawSamples, _lockedRoles, bodyYawRot, idealHipWorldPos, idealLeftFootWorldPos, idealRightFootWorldPos);
-            _hasAutoCalibratedOffsets = true;
-            return _lockedRoles.Count;
         }
 
         private void RefreshDeviceCache()
@@ -342,7 +446,14 @@ namespace VRC2BeatSaber.IK
             {
                 var dev = _devicesScratch[i];
                 if (!dev.isValid) continue;
-                if (IsIgnoredNonTrackerDevice(dev.name, dev.characteristics)) continue;
+
+                string name = dev.name ?? "";
+                string manuf = dev.manufacturer ?? "";
+                string fullName = string.IsNullOrEmpty(manuf) || name.IndexOf(manuf, StringComparison.OrdinalIgnoreCase) >= 0
+                    ? name
+                    : $"{manuf} {name}".Trim();
+
+                if (IsIgnoredNonTrackerDevice(fullName, dev.characteristics)) continue;
 
                 // Must either carry TrackedDevice flag or expose devicePosition
                 bool isTrackedType = (dev.characteristics & InputDeviceCharacteristics.TrackedDevice) != 0;
@@ -350,16 +461,15 @@ namespace VRC2BeatSaber.IK
                     continue;
 
                 string serial = dev.serialNumber;
-                string name = dev.name ?? "";
                 string id = !string.IsNullOrEmpty(serial)
                     ? serial
-                    : $"{name}#{(uint)dev.characteristics}#{i}";
+                    : $"{fullName}#{(uint)dev.characteristics}#{i}";
 
                 _cachedDevices.Add(new CachedTrackerDevice
                 {
                     Device = dev,
                     Id = id,
-                    Name = name
+                    Name = fullName
                 });
             }
         }
@@ -442,30 +552,55 @@ namespace VRC2BeatSaber.IK
             }
         }
 
-        private void UpdateSummaryCache(int mask)
+        private void UpdateSummaryCache(int mask, string backendLabel)
         {
-            if (mask == _lastSummaryMask) return;
+            string b = backendLabel ?? "";
+            if (mask == _lastSummaryMask && string.Equals(b, _lastSummaryBackend, StringComparison.Ordinal))
+                return;
+
             _lastSummaryMask = mask;
+            _lastSummaryBackend = b;
+
             if (mask == 0)
             {
-                _cachedSummary = "0";
+                _cachedSummary = string.IsNullOrEmpty(b) ? "0" : $"0 [{b}]";
                 return;
             }
 
             // Build compact role tags once on state change (never per frame!)
-            var parts = new List<string>(6);
-            if ((mask & (1 << 0)) != 0) parts.Add("H"); // Hips/Waist
-            if ((mask & (1 << 1)) != 0) parts.Add("L"); // Left Foot
-            if ((mask & (1 << 2)) != 0) parts.Add("R"); // Right Foot
-            if ((mask & (1 << 3)) != 0) parts.Add("KL");
-            if ((mask & (1 << 4)) != 0) parts.Add("KR");
-            if ((mask & (1 << 5)) != 0) parts.Add("C");
-            _cachedSummary = $"{parts.Count} ({string.Join(",", parts)})";
+            var parts = new List<string>(8);
+            if ((mask & (1 << 0)) != 0) parts.Add("H");  // Hips/Waist
+            if ((mask & (1 << 1)) != 0) parts.Add("L");  // Left Foot
+            if ((mask & (1 << 2)) != 0) parts.Add("R");  // Right Foot
+            if ((mask & (1 << 3)) != 0) parts.Add("KL"); // Left Knee
+            if ((mask & (1 << 4)) != 0) parts.Add("KR"); // Right Knee
+            if ((mask & (1 << 5)) != 0) parts.Add("C");  // Chest
+            if ((mask & (1 << 6)) != 0) parts.Add("EL"); // Left Elbow
+            if ((mask & (1 << 7)) != 0) parts.Add("ER"); // Right Elbow
+
+            string tag = string.IsNullOrEmpty(b) ? "" : $" [{b}]";
+            _cachedSummary = $"{parts.Count}{tag} ({string.Join(",", parts)})";
+        }
+
+        public void Dispose()
+        {
+            _osc.Dispose();
+            _openVr.Dispose();
         }
 
         // =========================================================================
         // Pure Static Math & Classification Helpers (Directly Unit-Testable!)
         // =========================================================================
+
+        public static string NormalizeSourceMode(string raw)
+        {
+            if (string.IsNullOrWhiteSpace(raw)) return "Auto";
+            string s = raw.Trim().ToLowerInvariant();
+            if (s.StartsWith("osc")) return "OSC";
+            if (s.StartsWith("steam") || s.StartsWith("openvr")) return "SteamVR";
+            if (s.StartsWith("openxr") || s == "xr") return "OpenXR";
+            return "Auto";
+        }
 
         public static bool IsIgnoredNonTrackerDevice(string deviceName, InputDeviceCharacteristics characteristics)
         {
@@ -482,16 +617,43 @@ namespace VRC2BeatSaber.IK
                 return false;
 
             string lower = deviceName.ToLowerInvariant();
-            if (lower.Contains("hmd") || lower.Contains("headset") || lower.Contains("controller") ||
-                lower.Contains("knuckles") || lower.Contains("lighthouse") || lower.Contains("base station") ||
-                lower.Contains("basestation") || lower.Contains("camera") || lower.Contains("touch"))
+
+            // Always ignore lighthouse / base stations / HMDs / standard VR controllers
+            if (lower.Contains("lighthouse") || lower.Contains("base station") || lower.Contains("basestation") ||
+                lower.Contains("hmd") || lower.Contains("headset") || lower.Contains("knuckles"))
             {
                 return true;
             }
 
+            // Explicit FBT brand/role keywords override generic "camera"/"touch" filters
+            // (e.g., Webcam/AprilTag Camera Tracker, Touch-as-Tracker, PICO Motion, HaritoraX, Mocopi, SlimeVR, Tundra, Axis, Standable, Driver4VR)
+            bool explicitTrackerKeyword =
+                lower.Contains("tracker") || lower.Contains("fbt") ||
+                lower.Contains("slimevr") || lower.Contains("smolslime") ||
+                lower.Contains("haritora") || lower.Contains("mocopi") ||
+                lower.Contains("tundra") || lower.Contains("pico motion") || lower.Contains("pico_motion") ||
+                lower.Contains("unimotion") || lower.Contains("uni-motion") ||
+                lower.Contains("stonx") || lower.Contains("standable") ||
+                lower.Contains("owotrack") || lower.Contains("driver4vr") ||
+                lower.Contains("waist") || lower.Contains("pelvis") || lower.Contains("ankle") ||
+                lower.Contains("knee") || lower.Contains("elbow") || lower.Contains("chest");
+
+            if (explicitTrackerKeyword)
+                return false;
+
+            if (lower.Contains("controller") || lower.Contains("camera") || lower.Contains("touch"))
+                return true;
+
             return false;
         }
 
+        /// <summary>
+        /// Classifies tracker roles from ANY brand's device/controllerType/OSC/VMC naming convention:
+        /// HTC Vive 1.0/2.0/3.0/Ultimate, Tundra, SlimeVR, SmolSlime, Shiftall HaritoraX (1.1/Wireless/2),
+        /// Sony Mocopi, PICO Motion Trackers, Virtual Desktop (VDXR / Quest IOBT), Standable,
+        /// Axis (Refract), Uni-Motion, StonX, Driver4VR, AprilTag, KinectToVR, owoTrack, VMC.
+        /// Returns FullBodyRole.None for unlabeled generic trackers (so standing spatial assignment handles them).
+        /// </summary>
         public static FullBodyRole ClassifyTrackerRoleByName(string deviceName)
         {
             if (string.IsNullOrEmpty(deviceName))
@@ -499,26 +661,57 @@ namespace VRC2BeatSaber.IK
 
             string lower = deviceName.ToLowerInvariant();
 
-            bool isLeft = lower.Contains("left") || lower.Contains("_l") || lower.EndsWith(" l") || lower.Contains(" l ");
-            bool isRight = lower.Contains("right") || lower.Contains("_r") || lower.EndsWith(" r") || lower.Contains(" r ");
+            bool isLeft = lower.Contains("left") || lower.Contains("gauche") ||
+                          lower.Contains("_l_") || lower.EndsWith("_l") || lower.EndsWith(".l") ||
+                          lower.EndsWith(" l") || lower.Contains(" l ") || lower.Contains("l_") ||
+                          lower.Contains("(l)") || lower.Contains("[l]");
 
-            if (lower.Contains("foot") || lower.Contains("ankle") || lower.Contains("toe") || lower.Contains("shoe"))
+            bool isRight = lower.Contains("right") || lower.Contains("droite") || lower.Contains("droit") ||
+                           lower.Contains("_r_") || lower.EndsWith("_r") || lower.EndsWith(".r") ||
+                           lower.EndsWith(" r") || lower.Contains(" r ") || lower.Contains("r_") ||
+                           lower.Contains("(r)") || lower.Contains("[r]");
+
+            // Feet / Ankles (Vive, SlimeVR, HaritoraX, Mocopi, PICO Motion, VDXR, Standable, Axis, Uni-Motion)
+            if (lower.Contains("foot") || lower.Contains("ankle") || lower.Contains("toe") ||
+                lower.Contains("shoe") || lower.Contains("pied"))
             {
                 if (isLeft && !isRight) return FullBodyRole.LeftFoot;
                 if (isRight && !isLeft) return FullBodyRole.RightFoot;
             }
 
-            if (lower.Contains("knee"))
+            // Knees / Shins / LowerLegs
+            if (lower.Contains("knee") || lower.Contains("shin") || lower.Contains("lowerleg") ||
+                lower.Contains("lower_leg") || lower.Contains("genou"))
             {
                 if (isLeft && !isRight) return FullBodyRole.LeftKnee;
                 if (isRight && !isLeft) return FullBodyRole.RightKnee;
             }
 
-            if (lower.Contains("chest") || lower.Contains("upperchest") || lower.Contains("upper_chest"))
+            // Elbows / LowerArms (8-point / 10-point SlimeVR, HaritoraX Elbow, Vive/Tundra, Mocopi, VDXR)
+            if (lower.Contains("elbow") || lower.Contains("lowerarm") || lower.Contains("lower_arm") ||
+                lower.Contains("coude"))
+            {
+                if (isLeft && !isRight) return FullBodyRole.LeftElbow;
+                if (isRight && !isLeft) return FullBodyRole.RightElbow;
+            }
+
+            // Chest / Torso
+            if (lower.Contains("chest") || lower.Contains("upperchest") || lower.Contains("upper_chest") ||
+                lower.Contains("torso") || lower.Contains("sternum"))
                 return FullBodyRole.Chest;
 
-            if (lower.Contains("waist") || lower.Contains("pelvis") || lower.Contains("hip"))
+            // Waist / Pelvis / Hips
+            if (lower.Contains("waist") || lower.Contains("pelvis") || lower.Contains("hip") ||
+                lower.Contains("hanche") || lower.Contains("bassin"))
                 return FullBodyRole.Waist;
+
+            // PICO Motion Trackers default to 2 ankle trackers named simply "PICO Motion Tracker Left/Right"
+            if ((lower.Contains("pico motion") || lower.Contains("pico_motion") || lower.Contains("pico tracker")) &&
+                !lower.Contains("waist"))
+            {
+                if (isLeft && !isRight) return FullBodyRole.LeftFoot;
+                if (isRight && !isLeft) return FullBodyRole.RightFoot;
+            }
 
             return FullBodyRole.None;
         }
@@ -604,7 +797,8 @@ namespace VRC2BeatSaber.IK
         /// <summary>
         /// Assigns FullBodyRole values to unassigned trackers using explicit device-name hints first,
         /// then standing spatial heuristics (Feet < 36% eye height split L/R, Waist ~56% eye height,
-        /// Knees ~20-50% split L/R, Chest ~64-90%). Preserves already-locked IDs in roleMap.
+        /// Knees ~18-52% split L/R, Chest ~64-92% near centerline, Elbows ~52-88% offset laterally > 0.16m).
+        /// Preserves already-locked IDs in roleMap.
         /// </summary>
         public static void AssignRolesSpatially(
             IList<FullBodyTrackerSample> samples,
@@ -614,7 +808,7 @@ namespace VRC2BeatSaber.IK
         {
             if (samples == null || samples.Count == 0 || roleMap == null) return;
 
-            bool[] roleTaken = new bool[7];
+            bool[] roleTaken = new bool[RoleSlotCount];
             foreach (var kv in roleMap)
             {
                 int r = (int)kv.Value;
@@ -623,7 +817,7 @@ namespace VRC2BeatSaber.IK
 
             var unassigned = new List<FullBodyTrackerSample>(samples.Count);
 
-            // Pass 1: Explicit device-name hints (SlimeVR / OpenXR / VDXR)
+            // Pass 1: Explicit device-name hints (SlimeVR / HaritoraX / Mocopi / PICO / Vive / VDXR / OSC / VMC)
             for (int i = 0; i < samples.Count; i++)
             {
                 var s = samples[i];
@@ -643,7 +837,7 @@ namespace VRC2BeatSaber.IK
 
             if (unassigned.Count == 0) return;
 
-            // Sort unassigned trackers from lowest (feet) to highest (chest)
+            // Sort unassigned trackers from lowest (feet) to highest (chest/elbows)
             unassigned.Sort((a, b) => a.WorldPos.y.CompareTo(b.WorldPos.y));
 
             float headH = Mathf.Max(0.8f, headPos.y);
@@ -694,21 +888,22 @@ namespace VRC2BeatSaber.IK
                 }
             }
 
-            // Pass 3: Waist / Hips (closest unassigned tracker to ~56% of head height in [36%..74%])
+            // Pass 3: Waist / Hips (closest unassigned tracker near centerline to ~56% of head height in [36%..74%])
             if (!roleTaken[(int)FullBodyRole.Waist])
             {
                 int bestWaist = -1;
-                float bestDist = float.MaxValue;
+                float bestScore = float.MaxValue;
                 float idealWaistY = headH * 0.56f;
                 for (int i = 0; i < unassigned.Count; i++)
                 {
                     if (usedIdx[i]) continue;
                     float y = unassigned[i].WorldPos.y;
                     if (y < headH * 0.36f || y > headH * 0.74f) continue;
-                    float d = Mathf.Abs(y - idealWaistY);
-                    if (d < bestDist)
+                    float lat = Mathf.Abs(Vector3.Dot(unassigned[i].WorldPos - headPos, headRight));
+                    float score = Mathf.Abs(y - idealWaistY) + lat * 0.6f;
+                    if (score < bestScore)
                     {
-                        bestDist = d;
+                        bestScore = score;
                         bestWaist = i;
                     }
                 }
@@ -764,21 +959,23 @@ namespace VRC2BeatSaber.IK
                 }
             }
 
-            // Pass 5: Chest (remaining tracker in [64%..92%] height)
+            // Pass 5: Chest (remaining tracker near centerline in [64%..92%] height, lateral offset < 0.22m)
             if (!roleTaken[(int)FullBodyRole.Chest])
             {
                 int bestChest = -1;
-                float bestDist = float.MaxValue;
+                float bestScore = float.MaxValue;
                 float idealChestY = headH * 0.78f;
                 for (int i = 0; i < unassigned.Count; i++)
                 {
                     if (usedIdx[i]) continue;
                     float y = unassigned[i].WorldPos.y;
                     if (y < headH * 0.64f || y > headH * 0.92f) continue;
-                    float d = Mathf.Abs(y - idealChestY);
-                    if (d < bestDist)
+                    float lat = Mathf.Abs(Vector3.Dot(unassigned[i].WorldPos - headPos, headRight));
+                    if (lat > 0.22f) continue;
+                    float score = Mathf.Abs(y - idealChestY) + lat * 0.8f;
+                    if (score < bestScore)
                     {
-                        bestDist = d;
+                        bestScore = score;
                         bestChest = i;
                     }
                 }
@@ -788,6 +985,50 @@ namespace VRC2BeatSaber.IK
                     roleMap[unassigned[bestChest].Id] = FullBodyRole.Chest;
                     roleTaken[(int)FullBodyRole.Chest] = true;
                     usedIdx[bestChest] = true;
+                }
+            }
+
+            // Pass 6: Elbows (remaining trackers in [52%..92%] height offset laterally > 0.16m from centerline)
+            if (!roleTaken[(int)FullBodyRole.LeftElbow] || !roleTaken[(int)FullBodyRole.RightElbow])
+            {
+                int elbowA = -1, elbowB = -1;
+                for (int i = 0; i < unassigned.Count; i++)
+                {
+                    if (usedIdx[i]) continue;
+                    float y = unassigned[i].WorldPos.y;
+                    float lat = Mathf.Abs(Vector3.Dot(unassigned[i].WorldPos - headPos, headRight));
+                    if (y >= headH * 0.52f && y <= headH * 0.92f && lat >= 0.16f)
+                    {
+                        if (elbowA < 0) elbowA = i;
+                        else if (elbowB < 0) { elbowB = i; break; }
+                    }
+                }
+
+                if (elbowA >= 0 && elbowB >= 0 && !roleTaken[(int)FullBodyRole.LeftElbow] && !roleTaken[(int)FullBodyRole.RightElbow])
+                {
+                    float sideA = Vector3.Dot(unassigned[elbowA].WorldPos - headPos, headRight);
+                    float sideB = Vector3.Dot(unassigned[elbowB].WorldPos - headPos, headRight);
+                    int leftIdx = sideA <= sideB ? elbowA : elbowB;
+                    int rightIdx = sideA <= sideB ? elbowB : elbowA;
+                    roleMap[unassigned[leftIdx].Id] = FullBodyRole.LeftElbow;
+                    roleMap[unassigned[rightIdx].Id] = FullBodyRole.RightElbow;
+                    roleTaken[(int)FullBodyRole.LeftElbow] = true;
+                    roleTaken[(int)FullBodyRole.RightElbow] = true;
+                    usedIdx[leftIdx] = true;
+                    usedIdx[rightIdx] = true;
+                }
+                else if (elbowA >= 0)
+                {
+                    float sideA = Vector3.Dot(unassigned[elbowA].WorldPos - headPos, headRight);
+                    FullBodyRole pick = sideA < 0f
+                        ? (!roleTaken[(int)FullBodyRole.LeftElbow] ? FullBodyRole.LeftElbow : FullBodyRole.RightElbow)
+                        : (!roleTaken[(int)FullBodyRole.RightElbow] ? FullBodyRole.RightElbow : FullBodyRole.LeftElbow);
+                    if (!roleTaken[(int)pick])
+                    {
+                        roleMap[unassigned[elbowA].Id] = pick;
+                        roleTaken[(int)pick] = true;
+                        usedIdx[elbowA] = true;
+                    }
                 }
             }
         }
