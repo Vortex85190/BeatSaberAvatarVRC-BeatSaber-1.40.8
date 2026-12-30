@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.IO;
 using Newtonsoft.Json.Linq;
 using UnityEngine;
+using UnityEngine.Rendering;
 using VRC2BeatSaber.Models;
 using Logger = IPA.Logging.Logger;
 
@@ -355,45 +356,140 @@ namespace VRC2BeatSaber.Avatar
             return result;
         }
 
+        private static Shader FindUnlitShader(Shader[] loadedShaders, params string[] names)
+        {
+            for (int i = 0; i < names.Length; i++)
+            {
+                string n = names[i];
+                Shader s = Shader.Find(n);
+                if (s != null && s.isSupported) return s;
+                if (loadedShaders != null)
+                {
+                    for (int j = 0; j < loadedShaders.Length; j++)
+                    {
+                        Shader cand = loadedShaders[j];
+                        if (cand != null && cand.isSupported && string.Equals(cand.name, n, StringComparison.OrdinalIgnoreCase))
+                            return cand;
+                    }
+                }
+            }
+            return null;
+        }
+
         private static List<Material> LoadMaterials(JObject gltf, List<Texture2D> textures)
         {
             var result = new List<Material>();
-            Shader shader =
-                Shader.Find("Universal Render Pipeline/Lit") ??
-                Shader.Find("Standard") ??
-                Shader.Find("Unlit/Texture") ??
-                Shader.Find("Sprites/Default");
+            bool isSrp = GraphicsSettings.currentRenderPipeline != null;
+            Shader[] loadedShaders = isSrp ? Resources.FindObjectsOfTypeAll<Shader>() : null;
+
+            // Beat Saber scenes have no directional lights on the avatar layer and disable light/reflection probes,
+            // so Standard / URP Lit shaders render completely black. Always use Unlit / Custom/Glowing shaders.
+            Shader opaqueTexShader = isSrp
+                ? FindUnlitShader(loadedShaders, "Universal Render Pipeline/Unlit", "Unlit/Texture", "Sprites/Default")
+                : FindUnlitShader(loadedShaders, "Custom/Glowing", "Unlit/Texture", "Sprites/Default");
+
+            Shader colorOnlyShader = isSrp
+                ? FindUnlitShader(loadedShaders, "Universal Render Pipeline/Unlit", "Unlit/Color", "Sprites/Default")
+                : FindUnlitShader(loadedShaders, "Unlit/Color", "Custom/Glowing", "Sprites/Default");
+
+            Shader cutoutShader = isSrp
+                ? FindUnlitShader(loadedShaders, "Universal Render Pipeline/Unlit", "Unlit/Transparent Cutout", "Sprites/Default")
+                : FindUnlitShader(loadedShaders, "Unlit/Transparent Cutout", "Sprites/Default", "Unlit/Texture");
+
+            Shader transparentShader = isSrp
+                ? FindUnlitShader(loadedShaders, "Universal Render Pipeline/Unlit", "Sprites/Default", "Unlit/Transparent")
+                : FindUnlitShader(loadedShaders, "Unlit/Transparent", "Sprites/Default", "Unlit/Texture");
+
+            Shader fallbackShader = opaqueTexShader ?? colorOnlyShader ?? Shader.Find("Sprites/Default");
+            float brightness = Mathf.Clamp(Configuration.PluginConfig.Instance?.AvatarBrightness ?? 1.0f, 0.25f, 2.0f);
 
             var matsArr = gltf["materials"] as JArray;
+            var vrm0MatProps = gltf["extensions"]?["VRM"]?["materialProperties"] as JArray;
             if (matsArr == null) return result;
 
-            foreach (var matToken in matsArr)
+            for (int i = 0; i < matsArr.Count; i++)
             {
-                var matObj = (JObject)matToken;
-                var mat = new Material(shader);
+                var matObj = (JObject)matsArr[i];
+                var vrm0Props = (vrm0MatProps != null && i < vrm0MatProps.Count) ? vrm0MatProps[i] as JObject : null;
+
+                Color baseColor = Color.white;
+                Texture2D mainTex = null;
+
                 var pbr = matObj["pbrMetallicRoughness"] as JObject;
                 if (pbr != null)
                 {
                     if (pbr["baseColorFactor"] is JArray bcf && bcf.Count >= 4)
-                    {
-                        Color c = new Color(bcf[0].Value<float>(), bcf[1].Value<float>(), bcf[2].Value<float>(), bcf[3].Value<float>());
-                        if (mat.HasProperty("_BaseColor")) mat.SetColor("_BaseColor", c);
-                        if (mat.HasProperty("_Color")) mat.SetColor("_Color", c);
-                    }
+                        baseColor = new Color(bcf[0].Value<float>(), bcf[1].Value<float>(), bcf[2].Value<float>(), bcf[3].Value<float>());
+
                     int? texIdx = pbr["baseColorTexture"]?["index"]?.Value<int?>();
-                    if (texIdx.HasValue && texIdx.Value >= 0 && texIdx.Value < textures.Count && textures[texIdx.Value] != null)
-                    {
-                        Texture2D tex = textures[texIdx.Value];
-                        mat.mainTexture = tex;
-                        if (mat.HasProperty("_BaseMap")) mat.SetTexture("_BaseMap", tex);
-                    }
+                    if (texIdx.HasValue && texIdx.Value >= 0 && texIdx.Value < textures.Count)
+                        mainTex = textures[texIdx.Value];
                 }
+
+                // Fallback to VRM 0.x MToon materialProperties if glTF PBR properties were omitted
+                if (mainTex == null && vrm0Props?["textureProperties"]?["_MainTex"] != null)
+                {
+                    int? vrmTexIdx = vrm0Props["textureProperties"]["_MainTex"]?.Value<int?>();
+                    if (vrmTexIdx.HasValue && vrmTexIdx.Value >= 0 && vrmTexIdx.Value < textures.Count)
+                        mainTex = textures[vrmTexIdx.Value];
+                }
+                if (pbr?["baseColorFactor"] == null && vrm0Props?["vectorProperties"]?["_Color"] is JArray vrmCol && vrmCol.Count >= 4)
+                {
+                    baseColor = new Color(vrmCol[0].Value<float>(), vrmCol[1].Value<float>(), vrmCol[2].Value<float>(), vrmCol[3].Value<float>());
+                }
+
                 string alphaMode = matObj["alphaMode"]?.ToString();
-                if (string.Equals(alphaMode, "MASK", StringComparison.OrdinalIgnoreCase))
+                bool isTransparent = string.Equals(alphaMode, "BLEND", StringComparison.OrdinalIgnoreCase);
+                bool isCutout = !isTransparent && string.Equals(alphaMode, "MASK", StringComparison.OrdinalIgnoreCase);
+                float cutoff = matObj["alphaCutoff"]?.Value<float>() ?? 0.5f;
+                bool doubleSided = matObj["doubleSided"]?.Value<bool>() ?? false;
+
+                Shader shader = isTransparent
+                    ? (transparentShader ?? fallbackShader)
+                    : (isCutout ? (cutoutShader ?? fallbackShader) : (mainTex != null ? (opaqueTexShader ?? fallbackShader) : (colorOnlyShader ?? fallbackShader)));
+
+                var mat = new Material(shader);
+                Color litColor = new Color(
+                    Mathf.Clamp(baseColor.r * brightness, 0f, 2f),
+                    Mathf.Clamp(baseColor.g * brightness, 0f, 2f),
+                    Mathf.Clamp(baseColor.b * brightness, 0f, 2f),
+                    baseColor.a);
+
+                if (mat.HasProperty("_BaseColor")) mat.SetColor("_BaseColor", litColor);
+                if (mat.HasProperty("_Color")) mat.SetColor("_Color", litColor);
+                if (mainTex != null)
+                {
+                    mat.mainTexture = mainTex;
+                    if (mat.HasProperty("_BaseMap")) mat.SetTexture("_BaseMap", mainTex);
+                }
+
+                if (doubleSided && mat.HasProperty("_Cull"))
+                    mat.SetFloat("_Cull", 0f);
+
+                bool isUrp = shader != null && shader.name.StartsWith("Universal Render Pipeline/", StringComparison.OrdinalIgnoreCase);
+                if (isCutout)
                 {
                     if (mat.HasProperty("_AlphaClip")) mat.SetFloat("_AlphaClip", 1f);
-                    if (mat.HasProperty("_Cutoff")) mat.SetFloat("_Cutoff", matObj["alphaCutoff"]?.Value<float>() ?? 0.5f);
+                    if (mat.HasProperty("_Cutoff")) mat.SetFloat("_Cutoff", cutoff);
+                    if (isUrp)
+                    {
+                        mat.EnableKeyword("_ALPHATEST_ON");
+                        mat.SetOverrideTag("RenderType", "TransparentCutout");
+                        mat.renderQueue = (int)RenderQueue.AlphaTest;
+                    }
                 }
+                else if (isTransparent && isUrp)
+                {
+                    if (mat.HasProperty("_Surface")) mat.SetFloat("_Surface", 1f);
+                    if (mat.HasProperty("_Blend")) mat.SetFloat("_Blend", 0f);
+                    if (mat.HasProperty("_SrcBlend")) mat.SetFloat("_SrcBlend", (float)BlendMode.SrcAlpha);
+                    if (mat.HasProperty("_DstBlend")) mat.SetFloat("_DstBlend", (float)BlendMode.OneMinusSrcAlpha);
+                    if (mat.HasProperty("_ZWrite")) mat.SetFloat("_ZWrite", 0f);
+                    mat.EnableKeyword("_SURFACE_TYPE_TRANSPARENT");
+                    mat.SetOverrideTag("RenderType", "Transparent");
+                    mat.renderQueue = (int)RenderQueue.Transparent;
+                }
+
                 result.Add(mat);
             }
             return result;

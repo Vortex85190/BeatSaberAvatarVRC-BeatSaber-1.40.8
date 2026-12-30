@@ -49,6 +49,8 @@ namespace VRC2BeatSaber.IK
             public float v0, v1, v2;
         }
 
+        private const uint LoadWithAlteredSearchPath = 0x00000008;
+
         [StructLayout(LayoutKind.Sequential)]
         private struct TrackedDevicePose
         {
@@ -56,10 +58,8 @@ namespace VRC2BeatSaber.IK
             public HmdVector3 vVelocity;
             public HmdVector3 vAngularVelocity;
             public int eTrackingResult;
-            [MarshalAs(UnmanagedType.I1)]
-            public bool bPoseIsValid;
-            [MarshalAs(UnmanagedType.I1)]
-            public bool bDeviceIsConnected;
+            public byte bPoseIsValid;
+            public byte bDeviceIsConnected;
         }
 
         private struct CachedOpenVrTracker
@@ -70,10 +70,7 @@ namespace VRC2BeatSaber.IK
         }
 
         [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
-        private delegate IntPtr VrInitInternalDelegate(ref int peError, int eApplicationType);
-
-        [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
-        private delegate void VrShutdownInternalDelegate();
+        private delegate uint VrInitInternalDelegate(ref int peError, int eApplicationType);
 
         [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
         private delegate IntPtr VrGetGenericInterfaceDelegate([MarshalAs(UnmanagedType.LPStr)] string pchInterfaceVersion, ref int peError);
@@ -92,7 +89,7 @@ namespace VRC2BeatSaber.IK
         private delegate uint GetStringTrackedDevicePropertyDelegate(
             uint unDeviceIndex,
             int prop,
-            StringBuilder pchValue,
+            [Out] byte[] pchValue,
             uint unBufferSize,
             ref int pError);
 
@@ -100,14 +97,13 @@ namespace VRC2BeatSaber.IK
         private static extern IntPtr GetModuleHandleW(string lpModuleName);
 
         [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
-        private static extern IntPtr LoadLibraryW(string lpLibFileName);
+        private static extern IntPtr LoadLibraryExW(string lpLibFileName, IntPtr hFile, uint dwFlags);
 
         [DllImport("kernel32.dll", CharSet = CharSet.Ansi, SetLastError = true)]
         private static extern IntPtr GetProcAddress(IntPtr hModule, string lpProcName);
 
+        private static bool s_vrSessionInitialized;
         private IntPtr _moduleHandle;
-        private bool _ownsVrSession;
-        private VrShutdownInternalDelegate _vrShutdown;
         private GetDeviceToAbsoluteTrackingPoseDelegate _getPoses;
         private GetTrackedDeviceClassDelegate _getClass;
         private GetStringTrackedDevicePropertyDelegate _getStringProp;
@@ -115,7 +111,7 @@ namespace VRC2BeatSaber.IK
         // Pre-allocated 0-GC buffers for LateUpdate
         private readonly TrackedDevicePose[] _poses = new TrackedDevicePose[MaxTrackedDevices];
         private readonly List<CachedOpenVrTracker> _cachedTrackers = new List<CachedOpenVrTracker>(12);
-        private readonly StringBuilder _propScratch = new StringBuilder(256);
+        private readonly byte[] _propScratch = new byte[256];
 
         private float _nextConnectAttemptTime = -10f;
         private float _nextDeviceRefreshTime = -10f;
@@ -135,18 +131,18 @@ namespace VRC2BeatSaber.IK
             try
             {
                 IntPtr hMod = GetModuleHandleW("openvr_api.dll");
-                if (hMod == IntPtr.Zero)
+                bool wasAlreadyLoaded = hMod != IntPtr.Zero;
+                if (!wasAlreadyLoaded)
                 {
                     string dllPath = FindOpenVrApiDllPath();
                     if (string.IsNullOrEmpty(dllPath))
                         return false;
-                    hMod = LoadLibraryW(dllPath);
+                    hMod = LoadLibraryExW(dllPath, IntPtr.Zero, LoadWithAlteredSearchPath);
                     if (hMod == IntPtr.Zero)
                         return false;
                 }
 
                 IntPtr pInit = GetProcAddress(hMod, "VR_InitInternal");
-                IntPtr pShutdown = GetProcAddress(hMod, "VR_ShutdownInternal");
                 IntPtr pGetIface = GetProcAddress(hMod, "VR_GetGenericInterface");
                 if (pInit == IntPtr.Zero || pGetIface == IntPtr.Zero)
                     return false;
@@ -154,13 +150,21 @@ namespace VRC2BeatSaber.IK
                 var vrInit = Marshal.GetDelegateForFunctionPointer<VrInitInternalDelegate>(pInit);
                 var vrGetIface = Marshal.GetDelegateForFunctionPointer<VrGetGenericInterfaceDelegate>(pGetIface);
 
-                int initErr = 0;
-                vrInit(ref initErr, ApplicationTypeBackground);
-                // If OpenVR is already initialized in this process (e.g. by another mod or SteamVR OpenXR),
-                // vrInit may return an error even though IVRSystem is already accessible via vrGetIface.
-                bool ownsSession = (initErr == 0);
-                if (ownsSession && pShutdown != IntPtr.Zero)
-                    _vrShutdown = Marshal.GetDelegateForFunctionPointer<VrShutdownInternalDelegate>(pShutdown);
+                if (!s_vrSessionInitialized)
+                {
+                    int initErr = 0;
+                    vrInit(ref initErr, ApplicationTypeBackground);
+                    if (initErr == 0)
+                    {
+                        s_vrSessionInitialized = true;
+                    }
+                    else if (!wasAlreadyLoaded)
+                    {
+                        // We loaded openvr_api.dll ourselves and VR_InitInternal failed:
+                        // do NOT probe VR_GetGenericInterface on an uninitialized session.
+                        return false;
+                    }
+                }
 
                 IntPtr fnTablePtr = IntPtr.Zero;
                 string[] versions = { "FnTable:IVRSystem_022", "FnTable:IVRSystem_021", "FnTable:IVRSystem_020", "FnTable:IVRSystem_019" };
@@ -174,29 +178,13 @@ namespace VRC2BeatSaber.IK
                 }
 
                 if (fnTablePtr == IntPtr.Zero)
-                {
-                    if (ownsSession)
-                    {
-                        _ownsVrSession = true;
-                        Disconnect();
-                    }
-                    else
-                    {
-                        _vrShutdown = null;
-                    }
                     return false;
-                }
-
-                _ownsVrSession = ownsSession;
 
                 IntPtr pGetPoses = Marshal.ReadIntPtr(fnTablePtr, SlotGetDeviceToAbsoluteTrackingPose * IntPtr.Size);
                 IntPtr pGetClass = Marshal.ReadIntPtr(fnTablePtr, SlotGetTrackedDeviceClass * IntPtr.Size);
                 IntPtr pGetStrProp = Marshal.ReadIntPtr(fnTablePtr, SlotGetStringTrackedDeviceProperty * IntPtr.Size);
                 if (pGetPoses == IntPtr.Zero || pGetClass == IntPtr.Zero)
-                {
-                    Disconnect();
                     return false;
-                }
 
                 _moduleHandle = hMod;
                 _getPoses = Marshal.GetDelegateForFunctionPointer<GetDeviceToAbsoluteTrackingPoseDelegate>(pGetPoses);
@@ -220,13 +208,8 @@ namespace VRC2BeatSaber.IK
             _getClass = null;
             _getStringProp = null;
             _cachedTrackers.Clear();
-
-            if (_ownsVrSession)
-            {
-                _ownsVrSession = false;
-                try { _vrShutdown?.Invoke(); } catch { }
-            }
-            _vrShutdown = null;
+            // Intentionally keep s_vrSessionInitialized / openvr_api.dll alive for the process lifetime:
+            // calling VR_ShutdownInternal() unloads vrclient_x64.dll and can crash SteamVR OpenXR or re-init.
             _moduleHandle = IntPtr.Zero;
         }
 
@@ -267,7 +250,7 @@ namespace VRC2BeatSaber.IK
             // Align SteamVR's standing universe directly to Beat Saber's world HMD pose
             Vector3 originPos = fallbackOriginPos;
             Quaternion originRot = fallbackOriginRot;
-            if (_poses[0].bDeviceIsConnected && _poses[0].bPoseIsValid)
+            if (_poses[0].bDeviceIsConnected != 0 && _poses[0].bPoseIsValid != 0)
             {
                 ConvertOpenVrMatrixToUnity(in _poses[0].mDeviceToAbsoluteTracking, out Vector3 ovrHeadPos, out Quaternion ovrHeadRot);
                 FullBodyTrackerManager.ComputeXrToWorldTransform(
@@ -282,7 +265,7 @@ namespace VRC2BeatSaber.IK
                 if (tr.DeviceIndex >= MaxTrackedDevices) continue;
 
                 ref TrackedDevicePose pose = ref _poses[tr.DeviceIndex];
-                if (!pose.bDeviceIsConnected || !pose.bPoseIsValid) continue;
+                if (pose.bDeviceIsConnected == 0 || pose.bPoseIsValid == 0) continue;
 
                 ConvertOpenVrMatrixToUnity(in pose.mDeviceToAbsoluteTracking, out Vector3 ovrPos, out Quaternion ovrRot);
                 if (ovrPos.sqrMagnitude < 0.0001f) continue;
@@ -308,7 +291,7 @@ namespace VRC2BeatSaber.IK
 
             for (uint i = 1; i < MaxTrackedDevices; i++)
             {
-                if (!_poses[i].bDeviceIsConnected) continue;
+                if (_poses[i].bDeviceIsConnected == 0) continue;
 
                 int devClass = 0;
                 try { devClass = _getClass(i); }
@@ -345,11 +328,14 @@ namespace VRC2BeatSaber.IK
             if (_getStringProp == null) return "";
             try
             {
-                _propScratch.Clear();
+                Array.Clear(_propScratch, 0, _propScratch.Length);
                 int err = 0;
-                uint len = _getStringProp(deviceIndex, prop, _propScratch, (uint)_propScratch.Capacity, ref err);
+                uint len = _getStringProp(deviceIndex, prop, _propScratch, (uint)_propScratch.Length, ref err);
                 if (len <= 1 || err != 0) return "";
-                return _propScratch.ToString().Trim();
+                int strLen = Math.Min((int)len - 1, _propScratch.Length);
+                int nullIdx = Array.IndexOf(_propScratch, (byte)0, 0, strLen);
+                if (nullIdx >= 0) strLen = nullIdx;
+                return strLen > 0 ? Encoding.UTF8.GetString(_propScratch, 0, strLen).Trim() : "";
             }
             catch
             {
