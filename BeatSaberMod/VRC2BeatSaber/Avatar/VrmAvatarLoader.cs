@@ -73,6 +73,13 @@ namespace VRC2BeatSaber.Avatar
             var root = new GameObject($"[VRC2BS] {displayName}");
             UnityEngine.Object.DontDestroyOnLoad(root);
 
+            // VRM 0.x models face -Z in glTF (180 deg reversed compared to Unity +Z forward); VRM 1.0 faces +Z.
+            bool isVrm0 = gltf["extensions"]?["VRM"] != null && gltf["extensions"]?["VRMC_vrm"] == null;
+            var modelPivot = new GameObject("VrmPivot").transform;
+            modelPivot.SetParent(root.transform, false);
+            if (isVrm0)
+                modelPivot.localRotation = Quaternion.Euler(0f, 180f, 0f);
+
             var nodesArr = gltf["nodes"] as JArray ?? new JArray();
             var nodeTransforms = new Transform[nodesArr.Count];
             for (int i = 0; i < nodesArr.Count; i++)
@@ -103,7 +110,7 @@ namespace VRC2BeatSaber.Avatar
             for (int i = 0; i < nodesArr.Count; i++)
             {
                 if (!hasParent[i])
-                    nodeTransforms[i].SetParent(root.transform, false);
+                    nodeTransforms[i].SetParent(modelPivot, false);
                 ApplyNodeTransform((JObject)nodesArr[i], nodeTransforms[i]);
             }
 
@@ -382,15 +389,15 @@ namespace VRC2BeatSaber.Avatar
             bool isSrp = GraphicsSettings.currentRenderPipeline != null;
             Shader[] loadedShaders = isSrp ? Resources.FindObjectsOfTypeAll<Shader>() : null;
 
-            // Beat Saber scenes have no directional lights on the avatar layer and disable light/reflection probes,
-            // so Standard / URP Lit shaders render completely black. Always use Unlit / Custom/Glowing shaders.
+            // Beat Saber scenes have no directional lights on the avatar layer and disable light/reflection probes.
+            // Custom/Glowing does NOT sample _MainTex properly on avatars, so use true Unlit shaders (Sprites/Default, Unlit/Texture).
             Shader opaqueTexShader = isSrp
                 ? FindUnlitShader(loadedShaders, "Universal Render Pipeline/Unlit", "Unlit/Texture", "Sprites/Default")
-                : FindUnlitShader(loadedShaders, "Custom/Glowing", "Unlit/Texture", "Sprites/Default");
+                : FindUnlitShader(loadedShaders, "Sprites/Default", "Unlit/Texture");
 
             Shader colorOnlyShader = isSrp
                 ? FindUnlitShader(loadedShaders, "Universal Render Pipeline/Unlit", "Unlit/Color", "Sprites/Default")
-                : FindUnlitShader(loadedShaders, "Unlit/Color", "Custom/Glowing", "Sprites/Default");
+                : FindUnlitShader(loadedShaders, "Unlit/Color", "Sprites/Default");
 
             Shader cutoutShader = isSrp
                 ? FindUnlitShader(loadedShaders, "Universal Render Pipeline/Unlit", "Unlit/Transparent Cutout", "Sprites/Default")
@@ -398,7 +405,7 @@ namespace VRC2BeatSaber.Avatar
 
             Shader transparentShader = isSrp
                 ? FindUnlitShader(loadedShaders, "Universal Render Pipeline/Unlit", "Sprites/Default", "Unlit/Transparent")
-                : FindUnlitShader(loadedShaders, "Unlit/Transparent", "Sprites/Default", "Unlit/Texture");
+                : FindUnlitShader(loadedShaders, "Sprites/Default", "Unlit/Transparent", "Unlit/Texture");
 
             Shader fallbackShader = opaqueTexShader ?? colorOnlyShader ?? Shader.Find("Sprites/Default");
             float brightness = Mathf.Clamp(Configuration.PluginConfig.Instance?.AvatarBrightness ?? 1.0f, 0.25f, 2.0f);

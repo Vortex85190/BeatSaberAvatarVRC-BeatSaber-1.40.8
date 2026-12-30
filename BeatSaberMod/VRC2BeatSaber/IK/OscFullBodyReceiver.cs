@@ -103,16 +103,16 @@ namespace VRC2BeatSaber.IK
         public void Stop()
         {
             _running = false;
-            try { _udp?.Close(); } catch { }
-            try { _udp?.Dispose(); } catch { }
+            var udp = _udp;
             _udp = null;
-
-            if (_listenThread != null && _listenThread.IsAlive)
-            {
-                try { _listenThread.Join(350); } catch { }
-            }
             _listenThread = null;
             _boundPort = 0;
+
+            if (udp != null)
+            {
+                try { udp.Close(); } catch { }
+                try { udp.Dispose(); } catch { }
+            }
         }
 
         public void ClearSlots()

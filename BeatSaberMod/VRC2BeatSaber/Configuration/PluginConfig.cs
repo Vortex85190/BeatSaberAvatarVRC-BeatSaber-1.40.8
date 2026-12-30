@@ -39,6 +39,8 @@ namespace VRC2BeatSaber.Configuration
         public virtual float ArmScaleMultiplier { get; set; } = 1.0f;
         public virtual float FloorOffset { get; set; } = 0.0f;
         public virtual float HeadZOffset { get; set; } = -0.04f;
+        public virtual float AvatarYawOffset { get; set; } = 0.0f;
+        public virtual bool SwapHandControllers { get; set; } = false;
         public virtual float HandForwardOffset { get; set; } = 0.0f;
         public virtual float HandUpOffset { get; set; } = 0.0f;
         public virtual float HandSideOffset { get; set; } = 0.0f;

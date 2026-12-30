@@ -37,12 +37,12 @@ namespace VRC2BeatSaber.Avatar
         {
             if (RootObject != null)
             {
-                UnityEngine.Object.Destroy(RootObject);
+                UnityEngine.Object.DestroyImmediate(RootObject);
                 RootObject = null;
             }
             if (Bundle != null)
             {
-                Bundle.Unload(true);
+                try { Bundle.Unload(true); } catch { }
                 Bundle = null;
             }
         }

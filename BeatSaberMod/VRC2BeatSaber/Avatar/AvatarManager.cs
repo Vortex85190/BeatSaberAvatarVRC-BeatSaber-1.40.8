@@ -255,8 +255,9 @@ namespace VRC2BeatSaber.Avatar
 
         private void UnloadCurrent()
         {
-            // Clear miniature preview BEFORE AssetBundle.Unload(true) so its meshes/materials
-            // are never left dangling or invisible after "Recharger la liste"!
+            // Clear mirror & miniature preview BEFORE AssetBundle.Unload(true) so meshes/materials
+            // are never left dangling or rendered during avatar switching!
+            Mirror?.SetAvatarTarget(null);
             MiniaturePreview?.ClearPreview();
             if (CurrentAvatar != null)
             {

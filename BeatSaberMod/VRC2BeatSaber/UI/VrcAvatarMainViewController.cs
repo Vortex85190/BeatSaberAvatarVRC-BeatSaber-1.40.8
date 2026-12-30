@@ -242,6 +242,8 @@ namespace VRC2BeatSaber.UI
             NotifyPropertyChanged(nameof(ArmScaleMultiplier));
             NotifyPropertyChanged(nameof(FloorOffset));
             NotifyPropertyChanged(nameof(HeadZOffset));
+            NotifyPropertyChanged(nameof(AvatarYawOffset));
+            NotifyPropertyChanged(nameof(SwapHandControllers));
             NotifyPropertyChanged(nameof(HandForwardOffset));
             NotifyPropertyChanged(nameof(HandUpOffset));
             NotifyPropertyChanged(nameof(HandSideOffset));
@@ -615,6 +617,25 @@ namespace VRC2BeatSaber.UI
         {
             get => PluginConfig.Instance.HeadZOffset;
             set { PluginConfig.Instance.HeadZOffset = value; PluginConfig.Instance.Changed(); }
+        }
+
+        [UIValue("AvatarYawOffset")]
+        public float AvatarYawOffset
+        {
+            get => PluginConfig.Instance.AvatarYawOffset;
+            set
+            {
+                PluginConfig.Instance.AvatarYawOffset = value;
+                PluginConfig.Instance.Changed();
+                _manager?.CurrentAvatar?.IKController?.ApplyAvatarOrientation(value);
+            }
+        }
+
+        [UIValue("SwapHandControllers")]
+        public bool SwapHandControllers
+        {
+            get => PluginConfig.Instance.SwapHandControllers;
+            set { PluginConfig.Instance.SwapHandControllers = value; PluginConfig.Instance.Changed(); }
         }
 
         [UIValue("HandForwardOffset")]

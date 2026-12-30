@@ -34,6 +34,8 @@ namespace VRC2BeatSaber.IK
 
         // Rest local rotations & reference metrics
         private readonly Dictionary<Transform, Quaternion> _restLocalRots = new Dictionary<Transform, Quaternion>();
+        private readonly List<(Transform tf, Vector3 pos, Quaternion rot)> _rootChildrenInitial = new List<(Transform, Vector3, Quaternion)>();
+        private bool _hasCapturedInitialChildren;
         private Quaternion _leftHandRestOffset = Quaternion.identity;
         private Quaternion _rightHandRestOffset = Quaternion.identity;
         private Vector3 _leftPalmCenterLocal = new Vector3(0f, 0.055f, 0f);
@@ -258,12 +260,59 @@ namespace VRC2BeatSaber.IK
             }
 
             ResolveBones(manifest.bones);
+            CaptureInitialRootChildren();
+            ApplyAvatarOrientation(PluginConfig.Instance?.AvatarYawOffset ?? 0f, recaptureRest: false);
             CaptureRestPose(manifest);
             SetupFirstPersonTargets(manifest);
             SetupBlinkTargets(manifest);
             CacheRenderersAndMaterials();
             ApplyVisualSettings();
             ApplyQualitySettings();
+        }
+
+        private void CaptureInitialRootChildren()
+        {
+            if (_hasCapturedInitialChildren) return;
+            _rootChildrenInitial.Clear();
+            for (int i = 0; i < transform.childCount; i++)
+            {
+                Transform c = transform.GetChild(i);
+                _rootChildrenInitial.Add((c, c.localPosition, c.localRotation));
+            }
+            _hasCapturedInitialChildren = true;
+        }
+
+        public void ApplyAvatarOrientation(float yawDegrees, bool recaptureRest = true)
+        {
+            if (!_hasCapturedInitialChildren) return;
+
+            if (recaptureRest)
+            {
+                foreach (var kv in _restLocalRots)
+                {
+                    if (kv.Key != null) kv.Key.localRotation = kv.Value;
+                }
+            }
+
+            Quaternion q = Quaternion.Euler(0f, yawDegrees, 0f);
+            for (int i = 0; i < _rootChildrenInitial.Count; i++)
+            {
+                var entry = _rootChildrenInitial[i];
+                if (entry.tf == null) continue;
+                entry.tf.localPosition = q * entry.pos;
+                entry.tf.localRotation = q * entry.rot;
+            }
+
+            if (recaptureRest && _manifest != null)
+            {
+                Vector3 savedPos = transform.position;
+                Quaternion savedRot = transform.rotation;
+                transform.position = Vector3.zero;
+                transform.rotation = Quaternion.identity;
+                CaptureRestPose(_manifest);
+                transform.position = savedPos;
+                transform.rotation = savedRot;
+            }
         }
 
         private bool _usingSrp;
@@ -1110,6 +1159,12 @@ namespace VRC2BeatSaber.IK
                                     out bool handsTracked))
             {
                 return;
+            }
+
+            if (cfg != null && cfg.SwapHandControllers)
+            {
+                (leftPos, rightPos) = (rightPos, leftPos);
+                (leftRot, rightRot) = (rightRot, leftRot);
             }
 
             LiveHeadHeight = headPos.y;
