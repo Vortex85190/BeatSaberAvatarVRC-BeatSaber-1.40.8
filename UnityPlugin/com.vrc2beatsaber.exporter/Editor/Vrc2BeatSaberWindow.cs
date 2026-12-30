@@ -211,11 +211,44 @@ namespace VRC2BeatSaber.Editor
             so.defaultBloomAlpha = EditorGUILayout.Slider("Bloom Alpha de base (0 = pas de glow blanc)", so.defaultBloomAlpha, 0f, 1f);
             so.defaultEmissionBloom = EditorGUILayout.Slider("Bloom des émissions", so.defaultEmissionBloom, 0f, 1f);
             so.preserveTransparency = EditorGUILayout.Toggle("Shader transparent pour lunettes / effets", so.preserveTransparency);
+            so.keepOriginalEyeAndScreenShaders = EditorGUILayout.Toggle("Garder shader d'origine (Yeux & Écrans)", so.keepOriginalEyeAndScreenShaders);
 
             int[] sizes = { 0, 1024, 2048, 4096 };
             string[] labels = { "Original (sans redimensionnement)", "1024 px (Ultra léger)", "2048 px (Recommandé VR)", "4096 px (Haute qualité)" };
             so.maxTextureSize = EditorGUILayout.IntPopup("Taille max des textures", so.maxTextureSize, labels, sizes);
             EditorGUILayout.EndVertical();
+
+            if (_avatarRoot != null)
+            {
+                EditorGUILayout.Space(6);
+                EditorGUILayout.LabelField("Conserver le shader d'origine par matériau (Yeux, Écrans, Effets spéciaux)", EditorStyles.boldLabel);
+                EditorGUILayout.BeginVertical(EditorStyles.helpBox);
+                var seenMats = new HashSet<string>(System.StringComparer.OrdinalIgnoreCase);
+                foreach (var rend in _avatarRoot.GetComponentsInChildren<Renderer>(true))
+                {
+                    if (rend == null) continue;
+                    foreach (var mat in rend.sharedMaterials)
+                    {
+                        if (mat == null || !seenMats.Add(mat.name)) continue;
+                        bool autoKept = so.keepOriginalEyeAndScreenShaders && VrcShaderOptimizer.IsEyeOrScreenMaterial(mat, rend.gameObject.name);
+                        bool manualKept = so.keepOriginalMaterialNames.Exists(n => string.Equals(n, mat.name, System.StringComparison.OrdinalIgnoreCase));
+                        bool isKept = autoKept || manualKept;
+
+                        string shName = mat.shader != null ? mat.shader.name : "(None)";
+                        string tag = autoKept ? " [Auto: Yeux/Écran]" : "";
+                        EditorGUI.BeginChangeCheck();
+                        bool next = EditorGUILayout.ToggleLeft($"{mat.name}{tag}   ({shName})", isKept);
+                        if (EditorGUI.EndChangeCheck())
+                        {
+                            if (next && !manualKept)
+                                so.keepOriginalMaterialNames.Add(mat.name);
+                            else if (!next)
+                                so.keepOriginalMaterialNames.RemoveAll(n => string.Equals(n, mat.name, System.StringComparison.OrdinalIgnoreCase));
+                        }
+                    }
+                }
+                EditorGUILayout.EndVertical();
+            }
 
             EditorGUILayout.Space(6);
             EditorGUILayout.LabelField("Optimisation Squelette & Mesh (non destructif)", EditorStyles.boldLabel);

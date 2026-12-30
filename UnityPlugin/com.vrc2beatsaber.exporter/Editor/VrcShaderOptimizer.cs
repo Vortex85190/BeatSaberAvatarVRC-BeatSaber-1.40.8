@@ -15,6 +15,8 @@ namespace VRC2BeatSaber.Editor
         public float defaultBrightness = 1.0f;
         public int maxTextureSize = 2048; // 0 = keep original
         public bool preserveTransparency = true;
+        public bool keepOriginalEyeAndScreenShaders = true;
+        public List<string> keepOriginalMaterialNames = new List<string>();
     }
 
     public class MaterialConversionSummary
@@ -48,6 +50,60 @@ namespace VRC2BeatSaber.Editor
         private static readonly string[] RimColorProps = { "_RimColor", "_RimLightColor" };
         private static readonly string[] CutoffProps = { "_Cutoff", "_AlphaCutoff", "_Clip" };
         private static readonly string[] CullProps = { "_Cull", "_CullMode" };
+
+        private static readonly string[] KeepOriginalEyeAndScreenKeywords =
+        {
+            "eye", "eyes", "iris", "pupil", "cornea", "eyeball", "sclera", "oeil", "yeux", "dragoneye", "cateye",
+            "screen", "ecran", "display", "monitor", "led", "lcd", "oled", "visor", "hud", "panel",
+            "matrix", "pixel", "glitch", "hologram", "holo", "flipbook", "gif", "video", "tv", "proto"
+        };
+
+        public static bool IsEyeOrScreenMaterial(Material mat, string rendererName = "")
+        {
+            if (mat == null) return false;
+            string combined = ((mat.name ?? "") + " " + (mat.shader != null ? mat.shader.name : "") + " " + (rendererName ?? "")).ToLowerInvariant();
+            for (int i = 0; i < KeepOriginalEyeAndScreenKeywords.Length; i++)
+            {
+                string kw = KeepOriginalEyeAndScreenKeywords[i];
+                if (ContainsTokenOrSubstring(combined, kw))
+                    return true;
+            }
+            return false;
+        }
+
+        private static bool ContainsTokenOrSubstring(string text, string kw)
+        {
+            if (string.IsNullOrEmpty(text) || string.IsNullOrEmpty(kw)) return false;
+            // Short keywords (<= 3 chars like "eye", "led", "lcd", "hud", "gif", "tv") require non-letter boundaries
+            if (kw.Length <= 3)
+            {
+                int idx = 0;
+                while ((idx = text.IndexOf(kw, idx, StringComparison.Ordinal)) >= 0)
+                {
+                    bool leftOk = idx == 0 || !char.IsLetter(text[idx - 1]);
+                    int end = idx + kw.Length;
+                    bool rightOk = end >= text.Length || !char.IsLetter(text[end]);
+                    if (leftOk && rightOk) return true;
+                    idx += kw.Length;
+                }
+                return false;
+            }
+            return text.Contains(kw);
+        }
+
+        private static bool ShouldKeepOriginalShader(Material src, string rendererName, ShaderConversionOptions options)
+        {
+            if (src == null || options == null) return false;
+            if (options.keepOriginalMaterialNames != null && options.keepOriginalMaterialNames.Count > 0)
+            {
+                for (int i = 0; i < options.keepOriginalMaterialNames.Count; i++)
+                {
+                    if (string.Equals(options.keepOriginalMaterialNames[i], src.name, StringComparison.OrdinalIgnoreCase))
+                        return true;
+                }
+            }
+            return options.keepOriginalEyeAndScreenShaders && IsEyeOrScreenMaterial(src, rendererName);
+        }
 
         public static List<MaterialConversionSummary> ConvertAvatarMaterials(
             GameObject clonedAvatarRoot,
@@ -86,17 +142,41 @@ namespace VRC2BeatSaber.Editor
 
                     if (!convertedCache.TryGetValue(src, out Material dst))
                     {
-                        dst = CreateOptimizedMaterial(
-                            src,
-                            opaqueShader,
-                            transparentShader,
-                            tempAssetFolder,
-                            options,
-                            resizedTexCache,
-                            out MaterialConversionSummary summary);
+                        if (ShouldKeepOriginalShader(src, r.gameObject.name, options))
+                        {
+                            dst = new Material(src)
+                            {
+                                name = SanitizeAssetName(src.name) + "_Orig",
+                                enableInstancing = true
+                            };
+                            string assetPath = AssetDatabase.GenerateUniqueAssetPath($"{tempAssetFolder}/{dst.name}.mat");
+                            AssetDatabase.CreateAsset(dst, assetPath);
+
+                            string origSh = src.shader != null ? src.shader.name : "(None)";
+                            summaries.Add(new MaterialConversionSummary
+                            {
+                                materialName = src.name,
+                                originalShader = origSh,
+                                targetShader = $"{origSh} (Conservé)",
+                                isTransparent = DetectTransparent(src, origSh),
+                                hasEmission = true,
+                                hasNormalMap = false
+                            });
+                        }
+                        else
+                        {
+                            dst = CreateOptimizedMaterial(
+                                src,
+                                opaqueShader,
+                                transparentShader,
+                                tempAssetFolder,
+                                options,
+                                resizedTexCache,
+                                out MaterialConversionSummary summary);
+                            summaries.Add(summary);
+                        }
 
                         convertedCache[src] = dst;
-                        summaries.Add(summary);
                     }
 
                     shared[i] = dst;
