@@ -1464,10 +1464,12 @@ namespace VRC2BeatSaber.IK
                 : (rootPos + bodyYawRot * new Vector3(0.65f * scale, 0.85f * scale, -0.55f * scale));
 
             SolveTwoBoneIK(_leftUpperArm, _leftLowerArm, _leftHand, leftTargetPos, leftElbowPole, in _leftArmRig);
+            ApplyNaturalForearmTwist(_leftLowerArm, _leftHand, desiredLeftHandRot, in _leftArmRig);
             if (_leftHand != null)
                 _leftHand.rotation = desiredLeftHandRot;
 
             SolveTwoBoneIK(_rightUpperArm, _rightLowerArm, _rightHand, rightTargetPos, rightElbowPole, in _rightArmRig);
+            ApplyNaturalForearmTwist(_rightLowerArm, _rightHand, desiredRightHandRot, in _rightArmRig);
             if (_rightHand != null)
                 _rightHand.rotation = desiredRightHandRot;
 
@@ -2096,6 +2098,56 @@ namespace VRC2BeatSaber.IK
                     armRig.handPivot.position = armRig.lowerArm.TransformPoint(armRig.handRestLocalPos);
                     armRig.handPivot.rotation = armRig.lowerArm.rotation;
                 }
+            }
+        }
+
+        /// <summary>
+        /// Distributes ~65% of wrist pronation/supination twist onto the forearm (lowerArm) around
+        /// the exact forearm axis so the hand position stays invariant while eliminating wrist pinch.
+        /// </summary>
+        private static void ApplyNaturalForearmTwist(
+            Transform lowerArm,
+            Transform hand,
+            Quaternion desiredHandRot,
+            in ArmScaleRig armRig)
+        {
+            if (lowerArm == null || hand == null) return;
+
+            Vector3 forearmVec = hand.position - lowerArm.position;
+            float lenSq = forearmVec.sqrMagnitude;
+            if (lenSq < 0.0001f) return;
+
+            Vector3 forearmAxis = forearmVec / Mathf.Sqrt(lenSq);
+
+            // Delta from current IK hand orientation to desired target hand orientation
+            Quaternion delta = desiredHandRot * Quaternion.Inverse(hand.rotation);
+            if (delta.w < 0f)
+                delta = new Quaternion(-delta.x, -delta.y, -delta.z, -delta.w);
+
+            // Swing-twist decomposition: extract twist around forearmAxis
+            float dot = delta.x * forearmAxis.x + delta.y * forearmAxis.y + delta.z * forearmAxis.z;
+            Quaternion fullTwist = new Quaternion(
+                forearmAxis.x * dot,
+                forearmAxis.y * dot,
+                forearmAxis.z * dot,
+                delta.w);
+
+            float normSq = fullTwist.x * fullTwist.x + fullTwist.y * fullTwist.y + fullTwist.z * fullTwist.z + fullTwist.w * fullTwist.w;
+            if (normSq < 1e-8f) return;
+
+            float invNorm = 1f / Mathf.Sqrt(normSq);
+            fullTwist.x *= invNorm;
+            fullTwist.y *= invNorm;
+            fullTwist.z *= invNorm;
+            fullTwist.w *= invNorm;
+
+            Quaternion partialTwist = Quaternion.Slerp(Quaternion.identity, fullTwist, 0.65f);
+            lowerArm.rotation = partialTwist * lowerArm.rotation;
+
+            if (armRig.initialized && armRig.handPivot != null)
+            {
+                armRig.handPivot.position = armRig.lowerArm.TransformPoint(armRig.handRestLocalPos);
+                armRig.handPivot.rotation = armRig.lowerArm.rotation;
             }
         }
 
