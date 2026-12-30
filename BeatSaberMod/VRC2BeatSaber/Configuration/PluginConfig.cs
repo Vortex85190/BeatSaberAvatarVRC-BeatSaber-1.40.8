@@ -25,6 +25,13 @@ namespace VRC2BeatSaber.Configuration
         public virtual bool HideHeadInFirstPerson { get; set; } = true;
         public virtual bool ShowInMenu { get; set; } = true;
         public virtual bool ShowMenuMirrorPreview { get; set; } = false;
+        public virtual bool ShowMirrorInGameplay { get; set; } = false;
+        public virtual bool MirrorTransparentBackground { get; set; } = false;
+        public virtual float MirrorPosX { get; set; } = 2.10f;
+        public virtual float MirrorPosY { get; set; } = 1.32f;
+        public virtual float MirrorPosZ { get; set; } = 2.25f;
+        public virtual float MirrorYaw { get; set; } = 34.0f;
+        public virtual float MirrorScale { get; set; } = 1.0f;
         public virtual bool FixTransparentCameras { get; set; } = true;
         public virtual bool ForceFpfcFov { get; set; } = true;
         public virtual float FpfcFov { get; set; } = 90.0f;

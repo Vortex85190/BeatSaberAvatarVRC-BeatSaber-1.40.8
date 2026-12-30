@@ -440,6 +440,13 @@ namespace VRC2BeatSaber.UI
             NotifyPropertyChanged(nameof(CalibrationLiveText));
             NotifyPropertyChanged(nameof(CalibrationFeedback));
             NotifyPropertyChanged(nameof(ShowMenuMirrorPreview));
+            NotifyPropertyChanged(nameof(ShowMirrorInGameplay));
+            NotifyPropertyChanged(nameof(MirrorTransparentBackground));
+            NotifyPropertyChanged(nameof(MirrorPosX));
+            NotifyPropertyChanged(nameof(MirrorPosY));
+            NotifyPropertyChanged(nameof(MirrorPosZ));
+            NotifyPropertyChanged(nameof(MirrorYaw));
+            NotifyPropertyChanged(nameof(MirrorScale));
             NotifyPropertyChanged(nameof(LipSyncStatus));
             NotifyPropertyChanged(nameof(ClothingSummary));
         }
@@ -460,6 +467,20 @@ namespace VRC2BeatSaber.UI
             PluginConfig.Instance.Changed();
             _manager?.SyncMirrorPreference();
             NotifyPropertyChanged(nameof(ShowMenuMirrorPreview));
+        }
+
+        [UIAction("ResetMirror")]
+        public void ResetMirror()
+        {
+            var cfg = PluginConfig.Instance;
+            cfg.MirrorPosX = 2.10f;
+            cfg.MirrorPosY = 1.32f;
+            cfg.MirrorPosZ = 2.25f;
+            cfg.MirrorYaw = 34.0f;
+            cfg.MirrorScale = 1.0f;
+            cfg.Changed();
+            _manager?.SyncMirrorPreference();
+            RefreshAllBindings();
         }
 
         [UIAction("CalibrateTPose")]
@@ -1272,6 +1293,65 @@ namespace VRC2BeatSaber.UI
                 PluginConfig.Instance.Changed();
                 _manager?.SyncMirrorPreference();
             }
+        }
+
+        [UIValue("ShowMirrorInGameplay")]
+        public bool ShowMirrorInGameplay
+        {
+            get => PluginConfig.Instance.ShowMirrorInGameplay;
+            set
+            {
+                PluginConfig.Instance.ShowMirrorInGameplay = value;
+                PluginConfig.Instance.Changed();
+                _manager?.SyncMirrorPreference();
+            }
+        }
+
+        [UIValue("MirrorTransparentBackground")]
+        public bool MirrorTransparentBackground
+        {
+            get => PluginConfig.Instance.MirrorTransparentBackground;
+            set
+            {
+                PluginConfig.Instance.MirrorTransparentBackground = value;
+                PluginConfig.Instance.Changed();
+                _manager?.SyncMirrorPreference();
+            }
+        }
+
+        [UIValue("MirrorPosX")]
+        public float MirrorPosX
+        {
+            get => PluginConfig.Instance.MirrorPosX;
+            set { PluginConfig.Instance.MirrorPosX = value; PluginConfig.Instance.Changed(); _manager?.SyncMirrorPreference(); }
+        }
+
+        [UIValue("MirrorPosY")]
+        public float MirrorPosY
+        {
+            get => PluginConfig.Instance.MirrorPosY;
+            set { PluginConfig.Instance.MirrorPosY = value; PluginConfig.Instance.Changed(); _manager?.SyncMirrorPreference(); }
+        }
+
+        [UIValue("MirrorPosZ")]
+        public float MirrorPosZ
+        {
+            get => PluginConfig.Instance.MirrorPosZ;
+            set { PluginConfig.Instance.MirrorPosZ = value; PluginConfig.Instance.Changed(); _manager?.SyncMirrorPreference(); }
+        }
+
+        [UIValue("MirrorYaw")]
+        public float MirrorYaw
+        {
+            get => PluginConfig.Instance.MirrorYaw;
+            set { PluginConfig.Instance.MirrorYaw = value; PluginConfig.Instance.Changed(); _manager?.SyncMirrorPreference(); }
+        }
+
+        [UIValue("MirrorScale")]
+        public float MirrorScale
+        {
+            get => PluginConfig.Instance.MirrorScale;
+            set { PluginConfig.Instance.MirrorScale = value; PluginConfig.Instance.Changed(); _manager?.SyncMirrorPreference(); }
         }
 
         [UIValue("DisableInFpfc")]

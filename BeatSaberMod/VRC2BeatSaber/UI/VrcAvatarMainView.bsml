@@ -133,6 +133,20 @@
         <toggle-setting text="Masquer tête 1ère pers. (Camera2)" value="HideHeadInFirstPerson" apply-on-change="true" />
         <toggle-setting text="Afficher dans le menu" value="ShowInMenu" apply-on-change="true" />
         <toggle-setting text="Miroir 3D dans le menu principal" value="ShowMenuMirrorPreview" apply-on-change="true" />
+        <toggle-setting text="Miroir transparent en partie" value="ShowMirrorInGameplay" apply-on-change="true" />
+        <toggle-setting text="Fond transparent du miroir" value="MirrorTransparentBackground" apply-on-change="true" />
+
+        <horizontal bg="round-rect-panel" pad="2" spacing="2" pref-height="10" min-height="10">
+          <text text="Position du Miroir (Menu &amp; Partie)" font-size="3.1" align="MidlineLeft" color="#93C5FD" word-wrapping="false" overflow-mode="Ellipsis" />
+          <button text="Reset Miroir" on-click="ResetMirror" pref-width="26" pref-height="7.5" />
+        </horizontal>
+
+        <slider-setting text="Miroir Gauche / Droite (X m)" value="MirrorPosX" min="-3.5" max="3.5" increment="0.1" apply-on-change="true" />
+        <slider-setting text="Miroir Haut / Bas (Y m)" value="MirrorPosY" min="0.4" max="4.0" increment="0.1" apply-on-change="true" />
+        <slider-setting text="Miroir Distance (Z m)" value="MirrorPosZ" min="1.0" max="5.0" increment="0.1" apply-on-change="true" />
+        <slider-setting text="Miroir Rotation (Yaw °)" value="MirrorYaw" min="-90" max="90" increment="5" apply-on-change="true" />
+        <slider-setting text="Taille du Miroir" value="MirrorScale" min="0.4" max="2.0" increment="0.05" apply-on-change="true" />
+
         <toggle-setting text="Désactiver en mode FPFC" value="DisableInFpfc" apply-on-change="true" />
         <toggle-setting text="Caméras opaques (Camera2)" value="FixTransparentCameras" apply-on-change="true" />
         <toggle-setting text="Forcer FOV caméra en FPFC" value="ForceFpfcFov" apply-on-change="true" />

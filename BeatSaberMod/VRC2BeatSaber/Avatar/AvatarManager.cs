@@ -88,6 +88,7 @@ namespace VRC2BeatSaber.Avatar
             EnsureMenuVisuals();
             Mirror.SetAvatarTarget(CurrentAvatar?.RootObject?.transform);
             Mirror.SetKeepInMainMenu(PluginConfig.Instance != null && PluginConfig.Instance.ShowMenuMirrorPreview);
+            Mirror.ApplyTransformAndStyle();
         }
 
         private void HandleExternalCustomAvatarActivated()
@@ -224,7 +225,7 @@ namespace VRC2BeatSaber.Avatar
         {
             _activePlayerTransforms = playerTransforms;
             _activeSaberManager = saberManager;
-            Mirror?.ForceHideForGameplay();
+            Mirror?.SetGameplayActive(true);
             MiniaturePreview?.ForceHideForGameplay();
             ApplyActiveBinding();
         }
@@ -233,6 +234,7 @@ namespace VRC2BeatSaber.Avatar
         {
             _activePlayerTransforms = null;
             _activeSaberManager = null;
+            Mirror?.SetGameplayActive(false);
             SyncMirrorPreference();
             ApplyActiveBinding();
         }
