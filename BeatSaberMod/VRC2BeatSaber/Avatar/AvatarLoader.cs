@@ -53,12 +53,17 @@ namespace VRC2BeatSaber.Avatar
         private readonly Logger _log;
         public string PrimaryAvatarsFolder { get; }
         public string SharedAvatarsFolder { get; }
+        public string CustomAvatarsFolder { get; }
 
         public AvatarLoader(Logger log)
         {
             _log = log;
             PrimaryAvatarsFolder = Path.Combine(UnityGame.InstallPath, "VrcAvatars");
             Directory.CreateDirectory(PrimaryAvatarsFolder);
+
+            string customAvatars = Path.Combine(UnityGame.InstallPath, "CustomAvatars");
+            if (Directory.Exists(customAvatars))
+                CustomAvatarsFolder = customAvatars;
 
             // Also support BSManager's SharedContent/VrcAvatars automatically!
             string parentDir = Directory.GetParent(UnityGame.InstallPath)?.Parent?.FullName;
@@ -85,7 +90,8 @@ namespace VRC2BeatSaber.Avatar
             {
                 if (string.IsNullOrEmpty(dir) || !Directory.Exists(dir)) return;
                 var files = Directory.GetFiles(dir, "*.vrcbs", SearchOption.TopDirectoryOnly)
-                    .Concat(Directory.GetFiles(dir, "*.vrm", SearchOption.TopDirectoryOnly));
+                    .Concat(Directory.GetFiles(dir, "*.vrm", SearchOption.TopDirectoryOnly))
+                    .Concat(Directory.GetFiles(dir, "*.avatar", SearchOption.TopDirectoryOnly));
                 foreach (string path in files)
                 {
                     string fileName = Path.GetFileName(path);
@@ -101,6 +107,7 @@ namespace VRC2BeatSaber.Avatar
 
             ScanDir(PrimaryAvatarsFolder);
             ScanDir(SharedAvatarsFolder);
+            ScanDir(CustomAvatarsFolder);
 
             return entries.OrderBy(e => e.DisplayName, StringComparer.OrdinalIgnoreCase).ToList();
         }
@@ -156,7 +163,8 @@ namespace VRC2BeatSaber.Avatar
             AssetBundle bundle = null;
             try
             {
-                _log.Info($"Chargement de l'avatar VRCBS : {entry.FileName}...");
+                bool isCustomAvatarFile = entry.FilePath.EndsWith(".avatar", StringComparison.OrdinalIgnoreCase);
+                _log.Info($"Chargement de l'avatar {(isCustomAvatarFile ? "CustomAvatars (.avatar)" : "VRCBS")} : {entry.FileName}...");
                 bundle = AssetBundle.LoadFromFile(entry.FilePath);
                 if (bundle == null)
                 {
@@ -166,25 +174,25 @@ namespace VRC2BeatSaber.Avatar
 
                 // 1. Parse JSON manifest (zero script GUID dependency!)
                 VrcBsAvatarManifest manifest = null;
-                TextAsset manifestAsset = bundle.LoadAsset<TextAsset>("vrcbs_manifest")
-                                          ?? bundle.LoadAsset<TextAsset>("vrcbs_manifest.json")
-                                          ?? bundle.LoadAllAssets<TextAsset>().FirstOrDefault();
-
-                if (manifestAsset != null && !string.IsNullOrWhiteSpace(manifestAsset.text))
+                if (!isCustomAvatarFile)
                 {
-                    manifest = JsonConvert.DeserializeObject<VrcBsAvatarManifest>(manifestAsset.text);
-                }
+                    TextAsset manifestAsset = bundle.LoadAsset<TextAsset>("vrcbs_manifest")
+                                              ?? bundle.LoadAsset<TextAsset>("vrcbs_manifest.json")
+                                              ?? bundle.LoadAllAssets<TextAsset>().FirstOrDefault();
 
-                if (manifest == null)
-                {
-                    _log.Warn("vrcbs_manifest.json absent du bundle, utilisation des paramètres par défaut.");
-                    manifest = new VrcBsAvatarManifest { avatarName = entry.DisplayName };
+                    if (manifestAsset != null && !string.IsNullOrWhiteSpace(manifestAsset.text))
+                    {
+                        try { manifest = JsonConvert.DeserializeObject<VrcBsAvatarManifest>(manifestAsset.text); }
+                        catch { manifest = null; }
+                    }
                 }
 
                 // 2. Load avatar prefab
                 GameObject prefab = null;
-                if (!string.IsNullOrEmpty(manifest.prefabAssetName))
+                if (manifest != null && !string.IsNullOrEmpty(manifest.prefabAssetName))
                     prefab = bundle.LoadAsset<GameObject>(manifest.prefabAssetName);
+                if (prefab == null && isCustomAvatarFile)
+                    prefab = bundle.LoadAsset<GameObject>("_CustomAvatar");
                 if (prefab == null)
                     prefab = bundle.LoadAllAssets<GameObject>().FirstOrDefault();
 
@@ -196,8 +204,21 @@ namespace VRC2BeatSaber.Avatar
                 }
 
                 GameObject instance = UnityEngine.Object.Instantiate(prefab);
-                instance.name = $"[VRC2BS] {manifest.avatarName}";
+                string displayName = manifest != null && !string.IsNullOrEmpty(manifest.avatarName)
+                    ? manifest.avatarName
+                    : entry.DisplayName;
+                instance.name = $"[VRC2BS] {displayName}";
                 UnityEngine.Object.DontDestroyOnLoad(instance);
+
+                if (isCustomAvatarFile)
+                    DisableConflictingCustomAvatarComponents(instance);
+
+                if (manifest == null)
+                {
+                    if (!isCustomAvatarFile)
+                        _log.Warn("vrcbs_manifest.json absent du bundle, génération automatique depuis l'Animator Humanoid.");
+                    manifest = BuildManifestFromAnimator(instance, entry.DisplayName);
+                }
 
                 // 3. Validate shaders & apply low-GPU VR renderer optimizations
                 VerifyAndRepairShaders(instance, _log);
@@ -684,6 +705,139 @@ namespace VRC2BeatSaber.Avatar
                 }
             }
             return null;
+        }
+
+        private static void DisableConflictingCustomAvatarComponents(GameObject root)
+        {
+            if (root == null) return;
+            foreach (var mb in root.GetComponentsInChildren<MonoBehaviour>(true))
+            {
+                if (mb == null) continue;
+                string ns = mb.GetType().Namespace ?? "";
+                if (ns.StartsWith("CustomAvatar", StringComparison.OrdinalIgnoreCase) ||
+                    ns.StartsWith("RootMotion", StringComparison.OrdinalIgnoreCase) ||
+                    ns.StartsWith("DynamicBone", StringComparison.OrdinalIgnoreCase) ||
+                    string.Equals(mb.GetType().Name, "VRIK", StringComparison.OrdinalIgnoreCase) ||
+                    string.Equals(mb.GetType().Name, "DynamicBone", StringComparison.OrdinalIgnoreCase))
+                {
+                    mb.enabled = false;
+                }
+            }
+        }
+
+        private static VrcBsAvatarManifest BuildManifestFromAnimator(GameObject root, string displayName)
+        {
+            var m = new VrcBsAvatarManifest
+            {
+                avatarName = displayName,
+                bones = new VrcBsHumanoidBoneMap()
+            };
+            if (root == null) return m;
+
+            Transform rootTf = root.transform;
+            string GetRelPath(Transform tf)
+            {
+                if (tf == null) return "";
+                var stack = new Stack<string>();
+                Transform cur = tf;
+                while (cur != null && cur != rootTf)
+                {
+                    stack.Push(cur.name);
+                    cur = cur.parent;
+                }
+                return string.Join("/", stack);
+            }
+
+            Animator humanAnim = null;
+            foreach (var anim in root.GetComponentsInChildren<Animator>(true))
+            {
+                if (anim != null && anim.isHuman && anim.avatar != null)
+                {
+                    humanAnim = anim;
+                    break;
+                }
+            }
+
+            if (humanAnim != null)
+            {
+                string B(HumanBodyBones bone) => GetRelPath(humanAnim.GetBoneTransform(bone));
+
+                m.bones.hips = B(HumanBodyBones.Hips);
+                m.bones.spine = B(HumanBodyBones.Spine);
+                m.bones.chest = B(HumanBodyBones.Chest);
+                m.bones.upperChest = B(HumanBodyBones.UpperChest);
+                m.bones.neck = B(HumanBodyBones.Neck);
+                m.bones.head = B(HumanBodyBones.Head);
+                m.bones.leftEye = B(HumanBodyBones.LeftEye);
+                m.bones.rightEye = B(HumanBodyBones.RightEye);
+                m.bones.jaw = B(HumanBodyBones.Jaw);
+                m.bones.leftShoulder = B(HumanBodyBones.LeftShoulder);
+                m.bones.leftUpperArm = B(HumanBodyBones.LeftUpperArm);
+                m.bones.leftLowerArm = B(HumanBodyBones.LeftLowerArm);
+                m.bones.leftHand = B(HumanBodyBones.LeftHand);
+                m.bones.rightShoulder = B(HumanBodyBones.RightShoulder);
+                m.bones.rightUpperArm = B(HumanBodyBones.RightUpperArm);
+                m.bones.rightLowerArm = B(HumanBodyBones.RightLowerArm);
+                m.bones.rightHand = B(HumanBodyBones.RightHand);
+                m.bones.leftUpperLeg = B(HumanBodyBones.LeftUpperLeg);
+                m.bones.leftLowerLeg = B(HumanBodyBones.LeftLowerLeg);
+                m.bones.leftFoot = B(HumanBodyBones.LeftFoot);
+                m.bones.leftToes = B(HumanBodyBones.LeftToes);
+                m.bones.rightUpperLeg = B(HumanBodyBones.RightUpperLeg);
+                m.bones.rightLowerLeg = B(HumanBodyBones.RightLowerLeg);
+                m.bones.rightFoot = B(HumanBodyBones.RightFoot);
+                m.bones.rightToes = B(HumanBodyBones.RightToes);
+
+                Transform headTf = humanAnim.GetBoneTransform(HumanBodyBones.Head);
+                if (headTf != null)
+                {
+                    float headY = headTf.position.y - rootTf.position.y;
+                    m.eyeHeight = Mathf.Clamp(headY + 0.08f, 0.7f, 2.4f);
+                    m.avatarHeight = Mathf.Clamp(m.eyeHeight + 0.12f, 0.8f, 2.5f);
+                    m.viewPosition = new Vec3Data(0f, m.eyeHeight, 0.07f);
+                }
+
+                Transform lh = humanAnim.GetBoneTransform(HumanBodyBones.LeftHand);
+                Transform rh = humanAnim.GetBoneTransform(HumanBodyBones.RightHand);
+                if (lh != null && rh != null)
+                {
+                    float span = Vector3.Distance(lh.position, rh.position);
+                    if (span > 0.4f && span < 3.0f) m.armSpan = span;
+                }
+
+                if (!string.IsNullOrEmpty(m.bones.head))
+                    m.firstPersonHiddenBonePaths.Add(m.bones.head);
+            }
+
+            foreach (var smr in root.GetComponentsInChildren<SkinnedMeshRenderer>(true))
+            {
+                if (smr.sharedMesh == null || smr.sharedMesh.blendShapeCount == 0) continue;
+                string rel = GetRelPath(smr.transform);
+                for (int b = 0; b < smr.sharedMesh.blendShapeCount; b++)
+                {
+                    string bsName = smr.sharedMesh.GetBlendShapeName(b);
+                    string lower = bsName.ToLowerInvariant();
+                    if (string.IsNullOrEmpty(m.blinkRendererPath) && (lower.Contains("blink") || lower == "fcl_eye_close"))
+                    {
+                        m.blinkRendererPath = rel;
+                        if (!m.blinkBlendShapeNames.Contains(bsName)) m.blinkBlendShapeNames.Add(bsName);
+                    }
+                    if (string.IsNullOrEmpty(m.lipSyncRendererPath) && (lower.Contains("vrc.v_") || lower.Contains("mth_a") || lower == "a" || lower == "aa"))
+                    {
+                        m.lipSyncRendererPath = rel;
+                    }
+                    if (rel == m.lipSyncRendererPath)
+                    {
+                        if (string.IsNullOrEmpty(m.visemes.aa) && (lower.EndsWith("_aa") || lower.EndsWith("_a") || lower == "a" || lower == "aa")) m.visemes.aa = bsName;
+                        else if (string.IsNullOrEmpty(m.visemes.ih) && (lower.EndsWith("_ih") || lower.EndsWith("_i") || lower == "i" || lower == "ih")) m.visemes.ih = bsName;
+                        else if (string.IsNullOrEmpty(m.visemes.ou) && (lower.EndsWith("_ou") || lower.EndsWith("_u") || lower == "u" || lower == "ou")) m.visemes.ou = bsName;
+                        else if (string.IsNullOrEmpty(m.visemes.ee) && (lower.EndsWith("_e") || lower == "e" || lower == "ee")) m.visemes.ee = bsName;
+                        else if (string.IsNullOrEmpty(m.visemes.oh) && (lower.EndsWith("_oh") || lower.EndsWith("_o") || lower == "o" || lower == "oh")) m.visemes.oh = bsName;
+                    }
+                }
+            }
+
+            return m;
         }
 
         private static bool NeedsShaderRepair(Material m, bool isSrp)
