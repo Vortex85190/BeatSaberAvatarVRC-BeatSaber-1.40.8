@@ -6,22 +6,29 @@ using VRC2BeatSaber.Models;
 namespace VRC2BeatSaber.Audio
 {
     /// <summary>
-    /// Real-time Microphone LipSync controller for Beat Saber avatars.
-    /// Uses a 0-GC, sample-rate-independent Goertzel vocal formant filter bank
-    /// (F1/F2 vowel formants + sibilant band) to transcribe VRChat-style phonemes
-    /// (AA, EE, IH, OH, OU, CH, SS) with winner-take-most sharpening and automatic
-    /// Jaw-bone fallback when the avatar has no viseme blendshapes.
+    /// VRChat-style real-time Microphone LipSync controller (0 GC per frame).
+    /// Uses DC removal + vocal pre-emphasis + Hann-windowed fine Goertzel formant spectrum
+    /// to estimate F1 (250-950 Hz) and F2 (650-2800 Hz) peaks in the vowel triangle,
+    /// plus voiced/unvoiced fricative &amp; bilabial separation for accurate articulation of:
+    /// AA, EE, IH, OH, OU, CH, SS, FF, PP, DD, NN (with automatic Jaw-bone fallback).
     /// </summary>
     public class AvatarLipSyncController : MonoBehaviour
     {
         private const int PreferredSampleRate = 16000;
         private const int MaxAnalysisWindow = 1024;
-        private const float MicSampleInterval = 1f / 35f; // ~35 Hz sampling, low overhead
+        private const float MicSampleInterval = 1f / 45f; // 45 Hz for crisp syllabic articulation
+
+        // Fine Goertzel frequency grids for F1, F2, and fricative/sibilant bands (Hz)
+        private static readonly float[] F1Freqs = { 250f, 320f, 400f, 490f, 590f, 700f, 820f, 950f };
+        private static readonly float[] F2Freqs = { 700f, 860f, 1050f, 1280f, 1550f, 1850f, 2200f, 2600f };
+        private static readonly float[] ChFreqs = { 2400f, 3100f, 3900f };
+        private static readonly float[] SsFreqs = { 4800f, 6000f, 7400f };
 
         private SkinnedMeshRenderer _faceRenderer;
         private Transform _jawBone;
         private Quaternion _jawRestLocalRot;
 
+        // Core VRChat visemes
         private int _idxAa = -1;
         private int _idxOh = -1;
         private int _idxOu = -1;
@@ -29,6 +36,10 @@ namespace VRC2BeatSaber.Audio
         private int _idxEe = -1;
         private int _idxCh = -1;
         private int _idxSs = -1;
+        private int _idxFf = -1;
+        private int _idxPp = -1;
+        private int _idxDd = -1;
+        private int _idxNn = -1;
 
         private AudioClip _micClip;
         private string _activeDevice;
@@ -37,15 +48,19 @@ namespace VRC2BeatSaber.Audio
         private bool _micRunning;
 
         private readonly float[] _samples = new float[MaxAnalysisWindow];
-        private readonly float[] _windowed = new float[MaxAnalysisWindow];
+        private readonly float[] _rawWin = new float[MaxAnalysisWindow];
+        private readonly float[] _emphWin = new float[MaxAnalysisWindow];
         private readonly float[] _hann = new float[MaxAnalysisWindow];
+        private readonly float[] _f1Mags = new float[8];
+        private readonly float[] _f2Mags = new float[8];
 
         private float _sampleTimer;
         private float _targetNorm;
-        private float _wAa, _wOh, _wOu, _wIh, _wEe, _wCh, _wSs;
+        private float _wAa, _wOh, _wOu, _wIh, _wEe, _wCh, _wSs, _wFf, _wPp, _wDd, _wNn;
         private bool _mouthDirty = true;
-        private float _curAa, _curOh, _curOu, _curIh, _curEe, _curCh, _curSs;
+        private float _curAa, _curOh, _curOu, _curIh, _curEe, _curCh, _curSs, _curFf, _curPp, _curDd, _curNn;
         private float _smoothedLevel;
+        private float _prevRms;
         private string _currentVisemeLabel = "—";
 
         public float CurrentVoiceLevel => _smoothedLevel;
@@ -54,8 +69,8 @@ namespace VRC2BeatSaber.Audio
         public string ActiveMicrophoneName => _activeDevice ?? "(Défaut)";
 
         /// <summary>
-        /// Maps raw microphone RMS to a normalized 0..1 mouth opening level using a noise gate
-        /// and gentle perceptual compression (pow 0.72) with high headroom for quiet VR headset mics.
+        /// Maps raw microphone RMS to a 0..1 syllabic mouth opening level with soft-knee tanh compression
+        /// so normal speech modulates naturally instead of pinning at 100% open.
         /// </summary>
         public static float EvaluateVoiceLevel(float rms, float threshold, float sensitivity)
         {
@@ -63,15 +78,17 @@ namespace VRC2BeatSaber.Audio
             float sens = Mathf.Clamp(sensitivity, 0.5f, 25.0f);
             if (rms <= thr) return 0f;
 
-            float raw = (rms - thr) * sens * 18.0f;
-            return Mathf.Clamp01(Mathf.Pow(Mathf.Max(0f, raw), 0.72f));
+            // Soft-knee saturation: preserves natural syllable dips and peaks instead of hard clipping at 1.0
+            float drive = (rms - thr) * sens * 8.5f;
+            float compressed = (float)Math.Tanh(drive);
+            return Mathf.Clamp01(compressed);
         }
 
         public void Initialize(VrcBsAvatarManifest manifest)
         {
             _faceRenderer = null;
             _jawBone = null;
-            _idxAa = _idxOh = _idxOu = _idxIh = _idxEe = _idxCh = _idxSs = -1;
+            _idxAa = _idxOh = _idxOu = _idxIh = _idxEe = _idxCh = _idxSs = _idxFf = _idxPp = _idxDd = _idxNn = -1;
 
             if (manifest != null)
             {
@@ -90,13 +107,16 @@ namespace VRC2BeatSaber.Audio
 
                 if (_faceRenderer != null && _faceRenderer.sharedMesh != null && manifest.visemes != null)
                 {
-                    _idxAa = FindIndex(_faceRenderer.sharedMesh, manifest.visemes.aa);
-                    _idxOh = FindIndex(_faceRenderer.sharedMesh, manifest.visemes.oh);
-                    _idxOu = FindIndex(_faceRenderer.sharedMesh, manifest.visemes.ou);
-                    _idxIh = FindIndex(_faceRenderer.sharedMesh, manifest.visemes.ih);
-                    _idxEe = FindIndex(_faceRenderer.sharedMesh, manifest.visemes.ee);
-                    _idxCh = FindIndex(_faceRenderer.sharedMesh, manifest.visemes.ch);
-                    _idxSs = FindIndex(_faceRenderer.sharedMesh, manifest.visemes.ss);
+                    Mesh m = _faceRenderer.sharedMesh;
+                    _idxAa = FindIndex(m, manifest.visemes.aa);
+                    _idxOh = FindIndex(m, manifest.visemes.oh);
+                    _idxOu = FindIndex(m, manifest.visemes.ou);
+                    _idxIh = FindIndex(m, manifest.visemes.ih);
+                    _idxEe = FindIndex(m, manifest.visemes.ee);
+                    _idxCh = FindIndex(m, manifest.visemes.ch);
+                    _idxSs = FindIndex(m, manifest.visemes.ss);
+                    // Also discover extra VRChat visemes (ff, pp, dd, nn) & any missing core vowels on the same mesh!
+                    DiscoverMissingVisemesOnMesh(m);
                 }
             }
 
@@ -107,6 +127,44 @@ namespace VRC2BeatSaber.Audio
             }
 
             RefreshMicrophone();
+        }
+
+        private void DiscoverMissingVisemesOnMesh(Mesh m)
+        {
+            if (m == null) return;
+            if (_idxAa < 0) _idxAa = FindVisemeIndex(m,
+                new[] { "vrc.v_aa", "viseme_aa", "fcl_mth_a", "mth_a", "mouth_a", "jaw_open", "jawopen", "mouth_open", "あ" },
+                new[] { "aa", "a" });
+            if (_idxOh < 0) _idxOh = FindVisemeIndex(m,
+                new[] { "vrc.v_oh", "viseme_oh", "fcl_mth_o", "mth_o", "mouth_o", "お" },
+                new[] { "oh", "o" });
+            if (_idxOu < 0) _idxOu = FindVisemeIndex(m,
+                new[] { "vrc.v_ou", "viseme_ou", "fcl_mth_u", "mth_u", "mouth_u", "う" },
+                new[] { "ou", "u" });
+            if (_idxIh < 0) _idxIh = FindVisemeIndex(m,
+                new[] { "vrc.v_ih", "viseme_ih", "fcl_mth_i", "mth_i", "mouth_i", "い" },
+                new[] { "ih", "i" });
+            if (_idxEe < 0) _idxEe = FindVisemeIndex(m,
+                new[] { "vrc.v_e", "vrc.v_ee", "viseme_e", "viseme_ee", "fcl_mth_e", "mth_e", "mouth_e", "え" },
+                new[] { "ee", "e" });
+            if (_idxCh < 0) _idxCh = FindVisemeIndex(m,
+                new[] { "vrc.v_ch", "viseme_ch", "mth_ch", "mouth_ch" },
+                new[] { "ch" });
+            if (_idxSs < 0) _idxSs = FindVisemeIndex(m,
+                new[] { "vrc.v_ss", "viseme_ss", "mth_ss", "mouth_ss" },
+                new[] { "ss" });
+            if (_idxFf < 0) _idxFf = FindVisemeIndex(m,
+                new[] { "vrc.v_ff", "viseme_ff", "mth_ff", "mouth_ff" },
+                new[] { "ff" });
+            if (_idxPp < 0) _idxPp = FindVisemeIndex(m,
+                new[] { "vrc.v_pp", "viseme_pp", "mth_pp", "mouth_pp" },
+                new[] { "pp" });
+            if (_idxDd < 0) _idxDd = FindVisemeIndex(m,
+                new[] { "vrc.v_dd", "viseme_dd", "mth_dd", "mouth_dd" },
+                new[] { "dd" });
+            if (_idxNn < 0) _idxNn = FindVisemeIndex(m,
+                new[] { "vrc.v_nn", "viseme_nn", "mth_nn", "mouth_nn" },
+                new[] { "nn" });
         }
 
         private void AutoDiscoverVisemes()
@@ -140,29 +198,7 @@ namespace VRC2BeatSaber.Audio
 
             if (best == null || best.sharedMesh == null) return;
             _faceRenderer = best;
-            Mesh m = best.sharedMesh;
-
-            _idxAa = FindVisemeIndex(m,
-                new[] { "vrc.v_aa", "viseme_aa", "fcl_mth_a", "mth_a", "mouth_a", "jaw_open", "jawopen", "mouth_open", "あ" },
-                new[] { "aa", "a" });
-            _idxOh = FindVisemeIndex(m,
-                new[] { "vrc.v_oh", "viseme_oh", "fcl_mth_o", "mth_o", "mouth_o", "お" },
-                new[] { "oh", "o" });
-            _idxOu = FindVisemeIndex(m,
-                new[] { "vrc.v_ou", "viseme_ou", "fcl_mth_u", "mth_u", "mouth_u", "う" },
-                new[] { "ou", "u" });
-            _idxIh = FindVisemeIndex(m,
-                new[] { "vrc.v_ih", "viseme_ih", "fcl_mth_i", "mth_i", "mouth_i", "い" },
-                new[] { "ih", "i" });
-            _idxEe = FindVisemeIndex(m,
-                new[] { "vrc.v_e", "vrc.v_ee", "viseme_e", "viseme_ee", "fcl_mth_e", "mth_e", "mouth_e", "え" },
-                new[] { "ee", "e" });
-            _idxCh = FindVisemeIndex(m,
-                new[] { "vrc.v_ch", "viseme_ch", "mth_ch", "mouth_ch" },
-                new[] { "ch" });
-            _idxSs = FindVisemeIndex(m,
-                new[] { "vrc.v_ss", "viseme_ss", "mth_ss", "mouth_ss" },
-                new[] { "ss" });
+            DiscoverMissingVisemesOnMesh(best.sharedMesh);
         }
 
         private void RebuildHannWindow(int windowSize)
@@ -220,10 +256,10 @@ namespace VRC2BeatSaber.Audio
                     _micClip = Microphone.Start(_activeDevice, true, 1, freq);
                 }
                 _activeSampleRate = _micClip != null ? _micClip.frequency : freq;
-                // ~21-32 ms analysis window regardless of sample rate (multiple pitch periods!)
+                // ~21-32 ms analysis window regardless of sample rate
                 RebuildHannWindow(_activeSampleRate >= 32000 ? 1024 : 512);
                 _micRunning = _micClip != null;
-                Plugin.Log?.Info($"LipSync: micro '{_activeDevice}' @ {_activeSampleRate}Hz (win={_analysisWindow}, actif={_micRunning}, Visemes={HasVisemes}, Jaw={_jawBone != null})");
+                Plugin.Log?.Info($"LipSync: micro '{_activeDevice}' @ {_activeSampleRate}Hz (win={_analysisWindow}, Visemes={HasVisemes}, Extra={_idxFf >= 0 || _idxPp >= 0}, Jaw={_jawBone != null})");
             }
             catch (Exception ex)
             {
@@ -258,123 +294,173 @@ namespace VRC2BeatSaber.Audio
             StopMicrophone();
         }
 
-        /// <summary>
-        /// Zero-GC Goertzel power measurement averaged across evenly spaced bins in [fLow, fHigh].
-        /// </summary>
-        private static float GoertzelBandEnergy(float[] buf, int count, float sampleRate, float fLow, float fHigh, int bins)
+        private static float GoertzelMag(float[] buf, int count, float sampleRate, float freq)
         {
-            float nyquist = sampleRate * 0.48f;
-            if (fLow >= nyquist) return 0f;
-            if (fHigh > nyquist) fHigh = nyquist;
-            if (bins < 1) bins = 1;
-
-            float total = 0f;
-            for (int b = 0; b < bins; b++)
+            if (freq >= sampleRate * 0.48f) return 0f;
+            float omega = 2f * Mathf.PI * freq / sampleRate;
+            float coeff = 2f * Mathf.Cos(omega);
+            float s0 = 0f, s1 = 0f, s2 = 0f;
+            for (int i = 0; i < count; i++)
             {
-                float t = bins == 1 ? 0.5f : (float)b / (bins - 1);
-                float freq = Mathf.Lerp(fLow, fHigh, t);
-                float omega = 2f * Mathf.PI * freq / sampleRate;
-                float coeff = 2f * Mathf.Cos(omega);
-
-                float s0 = 0f, s1 = 0f, s2 = 0f;
-                for (int i = 0; i < count; i++)
-                {
-                    s0 = buf[i] + coeff * s1 - s2;
-                    s2 = s1;
-                    s1 = s0;
-                }
-
-                float power = s1 * s1 + s2 * s2 - coeff * s1 * s2;
-                if (power > 0f) total += power;
+                s0 = buf[i] + coeff * s1 - s2;
+                s2 = s1;
+                s1 = s0;
             }
-
-            // Normalize by bin count and window length squared so energies are comparable across rates
-            return Mathf.Sqrt(total / (bins * count * (float)count));
+            float power = s1 * s1 + s2 * s2 - coeff * s1 * s2;
+            return power > 0f ? Mathf.Sqrt(power) / count : 0f;
         }
 
-        private void ClassifyFormants(int n, float sr)
+        private static float GaussianVowelScore(float f1, float f2, float targetF1, float sigmaF1, float targetF2, float sigmaF2)
         {
-            // Apply Hann window (0 GC)
+            float d1 = (f1 - targetF1) / sigmaF1;
+            float d2 = (f2 - targetF2) / sigmaF2;
+            return Mathf.Exp(-0.5f * (d1 * d1 + d2 * d2));
+        }
+
+        private void ClassifyPhoneme(int n, float sr, float rms)
+        {
+            // 1. Remove DC offset and compute BOTH raw Hann-windowed signal (for accurate F1/voicing)
+            //    and pre-emphasized Hann-windowed signal (+6 dB/oct boost so F2 & sibilants aren't drowned out by F0/F1!)
+            float mean = 0f;
+            for (int i = 0; i < n; i++) mean += _samples[i];
+            mean /= n;
+
+            float prev = _samples[0] - mean;
+            int zc = 0;
             for (int i = 0; i < n; i++)
-                _windowed[i] = _samples[i] * _hann[i];
-
-            // Vocal formant energy bands (Hz)
-            float f1Low  = GoertzelBandEnergy(_windowed, n, sr, 260f,  420f, 3);  // OU, IH
-            float f1Mid  = GoertzelBandEnergy(_windowed, n, sr, 440f,  630f, 3);  // OH, EE
-            float f1High = GoertzelBandEnergy(_windowed, n, sr, 670f,  960f, 3);  // AA
-
-            float f2Low  = GoertzelBandEnergy(_windowed, n, sr, 650f,  1080f, 3); // OU, OH (back rounded)
-            float f2Mid  = GoertzelBandEnergy(_windowed, n, sr, 1150f, 1550f, 3); // AA (central)
-            float f2High = GoertzelBandEnergy(_windowed, n, sr, 1750f, 2650f, 4); // EE, IH (front)
-
-            float fSib   = GoertzelBandEnergy(_windowed, n, sr, 3400f, 6800f, 4); // CH, SS (fricatives/sibilants)
-
-            float totalVocal = f1Low + f1Mid + f1High + f2Low + f2Mid + f2High + fSib;
-            if (totalVocal < 1e-6f)
             {
-                _wAa = _wOh = _wOu = _wIh = _wEe = _wCh = _wSs = 0f;
+                float x = _samples[i] - mean;
+                float w = _hann[i];
+                _rawWin[i] = x * w;
+                _emphWin[i] = (x - 0.95f * prev) * w;
+                if ((x >= 0f && prev < 0f) || (x < 0f && prev >= 0f)) zc++;
+                prev = x;
+            }
+
+            // Sample-rate-independent zero-crossing frequency (Hz)
+            float zcHz = (zc * sr) / (2f * n);
+
+            // 2. Measure voicing (fundamental + F1), F1 peak, F2 peak, and fricatives (CH / SS)
+            float f1Sum = 0f, f1WeightedFreq = 0f, f1Peak = 0f;
+            for (int k = 0; k < F1Freqs.Length; k++)
+            {
+                float m = GoertzelMag(_rawWin, n, sr, F1Freqs[k]);
+                _f1Mags[k] = m;
+                float w = m * m; // square magnifies the true formant peak over background
+                f1Sum += w;
+                f1WeightedFreq += w * F1Freqs[k];
+                if (m > f1Peak) f1Peak = m;
+            }
+
+            // F2 measured on pre-emphasized signal so high front formants (EE/IH at 2000-2600 Hz) stand out clearly!
+            float f2Sum = 0f, f2WeightedFreq = 0f, f2Peak = 0f;
+            for (int k = 0; k < F2Freqs.Length; k++)
+            {
+                float m = GoertzelMag(_emphWin, n, sr, F2Freqs[k]);
+                _f2Mags[k] = m;
+                float w = m * m;
+                f2Sum += w;
+                f2WeightedFreq += w * F2Freqs[k];
+                if (m > f2Peak) f2Peak = m;
+            }
+
+            float chMag = 0f;
+            for (int k = 0; k < ChFreqs.Length; k++) chMag += GoertzelMag(_emphWin, n, sr, ChFreqs[k]);
+            chMag /= ChFreqs.Length;
+
+            float ssMag = 0f;
+            for (int k = 0; k < SsFreqs.Length; k++) ssMag += GoertzelMag(_emphWin, n, sr, SsFreqs[k]);
+            ssMag /= SsFreqs.Length;
+
+            // Voicing energy (low band) vs high-frequency fricative energy
+            float lowVoiced = GoertzelMag(_rawWin, n, sr, 150f) + f1Peak;
+            float highFric = Mathf.Max(chMag, ssMag);
+
+            _wAa = _wOh = _wOu = _wIh = _wEe = _wCh = _wSs = _wFf = _wPp = _wDd = _wNn = 0f;
+
+            // 3. Unvoiced fricatives / sibilants ("S", "CH", "F") detection
+            bool isSibilant = (zcHz > 2400f && highFric > lowVoiced * 0.22f) || (highFric > lowVoiced * 0.45f);
+            if (isSibilant)
+            {
+                if (ssMag > chMag * 1.15f && zcHz > 3200f)
+                {
+                    _wSs = 1.0f;
+                    _wCh = 0.25f;
+                    _currentVisemeLabel = "SS";
+                }
+                else if (chMag >= ssMag * 0.75f)
+                {
+                    _wCh = 1.0f;
+                    _wSs = 0.25f;
+                    _currentVisemeLabel = "CH";
+                }
+                else
+                {
+                    _wFf = 0.90f;
+                    _wCh = 0.25f;
+                    _currentVisemeLabel = "FF";
+                }
                 return;
             }
 
-            float inv = 1f / totalVocal;
-            f1Low  *= inv; f1Mid  *= inv; f1High *= inv;
-            f2Low  *= inv; f2Mid  *= inv; f2High *= inv;
-            fSib   *= inv;
-
-            // Vowel / consonant formant prototypes (normalized ratios)
-            float sAa = (f1High * 1.35f + f2Mid * 1.15f) * (1f - fSib * 0.8f);
-            float sOh = (f1Mid  * 1.25f + f2Low * 1.10f) * (1f - f2High * 0.7f) * (1f - fSib * 0.8f);
-            float sOu = (f1Low  * 1.35f + f2Low * 1.20f) * (1f - f1High * 0.9f) * (1f - f2High * 0.9f);
-            float sEe = (f1Mid  * 1.10f + f2High * 1.35f) * (1f - f2Low * 0.6f);
-            float sIh = (f1Low  * 1.05f + f2High * 1.45f) * (1f - f1High * 0.85f);
-            float sCh = fSib * 1.85f * (0.4f + f2High * 0.8f);
-            float sSs = fSib * 2.25f * (0.35f + fSib * 0.9f);
-
-            // Clamp non-negative
-            sAa = Mathf.Max(0f, sAa);
-            sOh = Mathf.Max(0f, sOh);
-            sOu = Mathf.Max(0f, sOu);
-            sEe = Mathf.Max(0f, sEe);
-            sIh = Mathf.Max(0f, sIh);
-            sCh = Mathf.Max(0f, sCh);
-            sSs = Mathf.Max(0f, sSs);
-
-            // Winner-take-most sharpening so vowels articulate distinctly (VRChat-like clarity!)
-            const float sharp = 2.0f;
-            sAa = Mathf.Pow(sAa, sharp);
-            sOh = Mathf.Pow(sOh, sharp);
-            sOu = Mathf.Pow(sOu, sharp);
-            sEe = Mathf.Pow(sEe, sharp);
-            sIh = Mathf.Pow(sIh, sharp);
-            sCh = Mathf.Pow(sCh, sharp);
-            sSs = Mathf.Pow(sSs, sharp);
-
-            float maxScore = Mathf.Max(sAa, Mathf.Max(sOh, Mathf.Max(sOu, Mathf.Max(sEe, Mathf.Max(sIh, Mathf.Max(sCh, sSs))))));
-            if (maxScore < 1e-6f)
+            // 4. Bilabial / nasal closure ("M", "B", "P" hum: strong low voice, almost zero F2/HF energy)
+            if (f1Sum < 1e-10f || (f2Peak < f1Peak * 0.08f && zcHz < 380f))
             {
-                _wAa = 1f;
-                _wOh = _wOu = _wEe = _wIh = _wCh = _wSs = 0f;
-                _currentVisemeLabel = "AA";
+                _wPp = 0.85f;
+                _wOu = 0.25f;
+                _currentVisemeLabel = "PP";
                 return;
             }
 
-            float norm = 1f / maxScore;
-            _wAa = sAa * norm;
-            _wOh = sOh * norm;
-            _wOu = sOu * norm;
-            _wEe = sEe * norm;
-            _wIh = sIh * norm;
-            _wCh = sCh * norm;
-            _wSs = sSs * norm;
+            // 5. True (F1, F2) Vowel Triangle Estimation!
+            float estF1 = f1Sum > 1e-12f ? (f1WeightedFreq / f1Sum) : 500f;
+            float estF2 = f2Sum > 1e-12f ? (f2WeightedFreq / f2Sum) : 1300f;
 
-            // Track dominant label for live UI display
-            if (_wAa >= 0.999f) _currentVisemeLabel = "AA";
-            else if (_wEe >= 0.999f) _currentVisemeLabel = "EE";
-            else if (_wIh >= 0.999f) _currentVisemeLabel = "IH";
-            else if (_wOh >= 0.999f) _currentVisemeLabel = "OH";
-            else if (_wOu >= 0.999f) _currentVisemeLabel = "OU";
-            else if (_wCh >= 0.999f) _currentVisemeLabel = "CH";
-            else _currentVisemeLabel = "SS";
+            // Sharp formant prototypes calibrated for French & English speech (male + female range)
+            float sAa = GaussianVowelScore(estF1, estF2, 740f, 175f, 1280f, 320f);
+            float sOh = GaussianVowelScore(estF1, estF2, 520f, 145f,  900f, 230f);
+            float sOu = GaussianVowelScore(estF1, estF2, 330f, 120f,  790f, 230f);
+            float sEe = GaussianVowelScore(estF1, estF2, 490f, 150f, 1980f, 380f);
+            float sIh = GaussianVowelScore(estF1, estF2, 320f, 130f, 2320f, 420f);
+
+            // Detect crisp consonant onset transient ("T", "D", "N", "L")
+            float onsetRatio = _prevRms > 1e-5f ? (rms / _prevRms) : 1f;
+            float sDd = (onsetRatio > 2.2f && estF2 > 1400f && estF2 < 2100f && estF1 < 460f) ? 0.65f : 0f;
+
+            // Sharpen winner so each vowel clearly takes shape (VRChat OVRLipSync feel!)
+            float maxS = Mathf.Max(sAa, Mathf.Max(sOh, Mathf.Max(sOu, Mathf.Max(sEe, Mathf.Max(sIh, sDd)))));
+            if (maxS < 1e-4f)
+            {
+                // Fallback by pure F1/F2 quadrant if voice is outside standard ranges
+                if (estF1 > 600f) sAa = 1f;
+                else if (estF2 > 1650f) { if (estF1 < 400f) sIh = 1f; else sEe = 1f; }
+                else { if (estF1 < 410f) sOu = 1f; else sOh = 1f; }
+                maxS = 1f;
+            }
+
+            // Normalize + sharpen (keep only primary vowel + subtle secondary blend)
+            float invMax = 1f / maxS;
+            sAa = Mathf.Pow(sAa * invMax, 2.2f);
+            sOh = Mathf.Pow(sOh * invMax, 2.2f);
+            sOu = Mathf.Pow(sOu * invMax, 2.2f);
+            sEe = Mathf.Pow(sEe * invMax, 2.2f);
+            sIh = Mathf.Pow(sIh * invMax, 2.2f);
+            sDd = Mathf.Pow(sDd * invMax, 2.2f);
+
+            _wAa = sAa > 0.18f ? sAa : 0f;
+            _wOh = sOh > 0.18f ? sOh : 0f;
+            _wOu = sOu > 0.18f ? sOu : 0f;
+            _wEe = sEe > 0.18f ? sEe : 0f;
+            _wIh = sIh > 0.18f ? sIh : 0f;
+            _wDd = sDd > 0.18f ? sDd : 0f;
+
+            // Label dominant phoneme for live UI meter
+            if (_wAa >= 0.99f) _currentVisemeLabel = "AA";
+            else if (_wEe >= 0.99f) _currentVisemeLabel = "EE";
+            else if (_wIh >= 0.99f) _currentVisemeLabel = "IH";
+            else if (_wOh >= 0.99f) _currentVisemeLabel = "OH";
+            else if (_wOu >= 0.99f) _currentVisemeLabel = "OU";
+            else _currentVisemeLabel = "DD";
         }
 
         private void LateUpdate()
@@ -421,8 +507,9 @@ namespace VRC2BeatSaber.Audio
                         _targetNorm = EvaluateVoiceLevel(rms, threshold, sensitivity);
                         if (_targetNorm > 0.02f)
                         {
-                            ClassifyFormants(n, _activeSampleRate);
+                            ClassifyPhoneme(n, _activeSampleRate, rms);
                         }
+                        _prevRms = rms;
                     }
                 }
             }
@@ -431,44 +518,58 @@ namespace VRC2BeatSaber.Audio
             if (_targetNorm <= 0.001f && _smoothedLevel <= 0.002f && !_mouthDirty)
                 return;
 
-            float attack = 1f - Mathf.Exp(-28f * dt);
-            float release = 1f - Mathf.Exp(-16f * dt);
+            // Fast syllabic attack & snappy release so the mouth articulates every syllable cleanly
+            float attack = 1f - Mathf.Exp(-38f * dt);
+            float release = 1f - Mathf.Exp(-24f * dt);
             _smoothedLevel = Mathf.Lerp(_smoothedLevel, _targetNorm, _targetNorm > _smoothedLevel ? attack : release);
 
-            float tAa = 0f, tOh = 0f, tOu = 0f, tIh = 0f, tEe = 0f, tCh = 0f, tSs = 0f;
-            if (_smoothedLevel > 0.02f)
+            float lvl = _smoothedLevel;
+            float tAa = 0f, tOh = 0f, tOu = 0f, tIh = 0f, tEe = 0f, tCh = 0f, tSs = 0f, tFf = 0f, tPp = 0f, tDd = 0f, tNn = 0f;
+            if (lvl > 0.02f)
             {
-                // Keep subtle secondary shaping (< 0.45) while the dominant vowel reaches full expression
-                tAa = _smoothedLevel * (_wAa > 0.2f ? _wAa : 0f);
-                tOh = _smoothedLevel * (_wOh > 0.2f ? _wOh : 0f);
-                tOu = _smoothedLevel * (_wOu > 0.2f ? _wOu : 0f);
-                tIh = _smoothedLevel * (_wIh > 0.2f ? _wIh : 0f);
-                tEe = _smoothedLevel * (_wEe > 0.2f ? _wEe : 0f);
-                tCh = _smoothedLevel * (_wCh > 0.2f ? _wCh : 0f);
-                tSs = _smoothedLevel * (_wSs > 0.2f ? _wSs : 0f);
+                tAa = lvl * _wAa;
+                tOh = lvl * _wOh;
+                tOu = lvl * _wOu;
+                tIh = lvl * _wIh;
+                tEe = lvl * _wEe;
+                tCh = lvl * _wCh;
+                tSs = lvl * _wSs;
+                tFf = lvl * _wFf;
+                tPp = lvl * _wPp;
+                tDd = lvl * _wDd;
+                tNn = lvl * _wNn;
 
-                // If the avatar lacks a specific viseme (e.g. no SS/CH), gently route sibilant energy to IH/EE
-                if (_idxCh < 0 && _idxSs < 0)
+                // Graceful fallbacks if an avatar only has the 5 VRM vowels (A/I/U/E/O)
+                if (_idxSs < 0 && _idxCh < 0 && (tSs > 0f || tCh > 0f))
                 {
-                    float sib = Mathf.Max(tCh, tSs);
-                    if (sib > 0f)
-                    {
-                        tIh = Mathf.Max(tIh, sib * 0.65f);
-                        tEe = Mathf.Max(tEe, sib * 0.40f);
-                    }
+                    float sib = Mathf.Max(tSs, tCh);
+                    tIh = Mathf.Max(tIh, sib * 0.55f);
+                    tEe = Mathf.Max(tEe, sib * 0.35f);
+                }
+                if (_idxFf < 0 && tFf > 0f)
+                {
+                    tIh = Mathf.Max(tIh, tFf * 0.35f);
+                }
+                if (_idxDd < 0 && tDd > 0f)
+                {
+                    tEe = Mathf.Max(tEe, tDd * 0.45f);
                 }
             }
 
-            float blend = 1f - Mathf.Exp(-22f * dt);
-            _curAa = Mathf.Lerp(_curAa, tAa, blend);
-            _curOh = Mathf.Lerp(_curOh, tOh, blend);
-            _curOu = Mathf.Lerp(_curOu, tOu, blend);
-            _curIh = Mathf.Lerp(_curIh, tIh, blend);
-            _curEe = Mathf.Lerp(_curEe, tEe, blend);
-            _curCh = Mathf.Lerp(_curCh, tCh, blend);
-            _curSs = Mathf.Lerp(_curSs, tSs, blend);
+            float visBlend = 1f - Mathf.Exp(-28f * dt);
+            _curAa = Mathf.Lerp(_curAa, tAa, visBlend);
+            _curOh = Mathf.Lerp(_curOh, tOh, visBlend);
+            _curOu = Mathf.Lerp(_curOu, tOu, visBlend);
+            _curIh = Mathf.Lerp(_curIh, tIh, visBlend);
+            _curEe = Mathf.Lerp(_curEe, tEe, visBlend);
+            _curCh = Mathf.Lerp(_curCh, tCh, visBlend);
+            _curSs = Mathf.Lerp(_curSs, tSs, visBlend);
+            _curFf = Mathf.Lerp(_curFf, tFf, visBlend);
+            _curPp = Mathf.Lerp(_curPp, tPp, visBlend);
+            _curDd = Mathf.Lerp(_curDd, tDd, visBlend);
+            _curNn = Mathf.Lerp(_curNn, tNn, visBlend);
 
-            float sumActive = _curAa + _curOh + _curOu + _curIh + _curEe + _curCh + _curSs + _smoothedLevel;
+            float sumActive = _curAa + _curOh + _curOu + _curIh + _curEe + _curCh + _curSs + _curFf + _curPp + _curDd + _curNn + _smoothedLevel;
             if (sumActive < 0.003f)
             {
                 ResetMouth();
@@ -491,6 +592,10 @@ namespace VRC2BeatSaber.Audio
                 if (_idxEe >= 0 && _idxEe < bsCount) _faceRenderer.SetBlendShapeWeight(_idxEe, _curEe * 100f);
                 if (_idxCh >= 0 && _idxCh < bsCount) _faceRenderer.SetBlendShapeWeight(_idxCh, _curCh * 100f);
                 if (_idxSs >= 0 && _idxSs < bsCount) _faceRenderer.SetBlendShapeWeight(_idxSs, _curSs * 100f);
+                if (_idxFf >= 0 && _idxFf < bsCount) _faceRenderer.SetBlendShapeWeight(_idxFf, _curFf * 100f);
+                if (_idxPp >= 0 && _idxPp < bsCount) _faceRenderer.SetBlendShapeWeight(_idxPp, _curPp * 100f);
+                if (_idxDd >= 0 && _idxDd < bsCount) _faceRenderer.SetBlendShapeWeight(_idxDd, _curDd * 100f);
+                if (_idxNn >= 0 && _idxNn < bsCount) _faceRenderer.SetBlendShapeWeight(_idxNn, _curNn * 100f);
             }
 
             // Fallback jaw rotation if no viseme blendshapes exist
@@ -502,8 +607,9 @@ namespace VRC2BeatSaber.Audio
 
         private void ResetMouth()
         {
-            _curAa = _curOh = _curOu = _curIh = _curEe = _curCh = _curSs = _smoothedLevel = _targetNorm = 0f;
-            _wAa = _wOh = _wOu = _wIh = _wEe = _wCh = _wSs = 0f;
+            _curAa = _curOh = _curOu = _curIh = _curEe = _curCh = _curSs = _curFf = _curPp = _curDd = _curNn = 0f;
+            _wAa = _wOh = _wOu = _wIh = _wEe = _wCh = _wSs = _wFf = _wPp = _wDd = _wNn = 0f;
+            _smoothedLevel = _targetNorm = 0f;
             _currentVisemeLabel = "—";
             ApplyWeights();
             _mouthDirty = false;
