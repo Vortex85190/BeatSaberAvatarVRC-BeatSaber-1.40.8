@@ -125,6 +125,8 @@ namespace VRC2BeatSaber.UI
                 _uiRefreshTimer = 0f;
                 NotifyPropertyChanged(nameof(CalibrationLiveText));
                 NotifyPropertyChanged(nameof(CalibrationFeedback));
+                NotifyPropertyChanged(nameof(FbtLiveStatus));
+                NotifyPropertyChanged(nameof(FbtCalibrationStatus));
                 NotifyPropertyChanged(nameof(LipSyncStatus));
                 NotifyPropertyChanged(nameof(AudioLinkLiveMeter));
             }
@@ -253,6 +255,16 @@ namespace VRC2BeatSaber.UI
             NotifyPropertyChanged(nameof(EnableFullBodyTracking));
             NotifyPropertyChanged(nameof(FbtTrackingSource));
             NotifyPropertyChanged(nameof(FbtOscPortChoice));
+            NotifyPropertyChanged(nameof(FbtUseChestTracker));
+            NotifyPropertyChanged(nameof(FbtHipHeightOffset));
+            NotifyPropertyChanged(nameof(FbtHipForwardOffset));
+            NotifyPropertyChanged(nameof(FbtHipYawOffset));
+            NotifyPropertyChanged(nameof(FbtFootHeightOffset));
+            NotifyPropertyChanged(nameof(FbtFootForwardOffset));
+            NotifyPropertyChanged(nameof(FbtFootPitchOffset));
+            NotifyPropertyChanged(nameof(FbtSmoothing));
+            NotifyPropertyChanged(nameof(FbtLiveStatus));
+            NotifyPropertyChanged(nameof(FbtCalibrationStatus));
             NotifyPropertyChanged(nameof(EnableTailFloorCollider));
             NotifyPropertyChanged(nameof(TailPitchOffset));
             NotifyPropertyChanged(nameof(TailYawOffset));
@@ -311,6 +323,38 @@ namespace VRC2BeatSaber.UI
             var ik = _manager?.CurrentAvatar?.IKController;
             ik?.ResetCalibration();
             _calibrationFeedback = ModLocalization.T("cal_reset");
+            RefreshAllBindings();
+        }
+
+        [UIAction("CalibrateFbt")]
+        public void CalibrateFbt()
+        {
+            var ik = _manager?.CurrentAvatar?.IKController;
+            if (ik != null)
+                ik.StartFbtCalibrationCountdown();
+            RefreshAllBindings();
+        }
+
+        [UIAction("ResetFbt")]
+        public void ResetFbt()
+        {
+            _manager?.CurrentAvatar?.IKController?.ResetFullBodyTracking();
+            RefreshAllBindings();
+        }
+
+        [UIAction("ResetFbtOffsets")]
+        public void ResetFbtOffsets()
+        {
+            var cfg = PluginConfig.Instance;
+            cfg.FbtHipHeightOffset = 0f;
+            cfg.FbtHipForwardOffset = 0f;
+            cfg.FbtHipYawOffset = 0f;
+            cfg.FbtFootHeightOffset = 0f;
+            cfg.FbtFootForwardOffset = 0f;
+            cfg.FbtFootPitchOffset = 0f;
+            cfg.FbtSmoothing = 0.25f;
+            cfg.FbtUseChestTracker = true;
+            cfg.Changed();
             RefreshAllBindings();
         }
 
@@ -691,7 +735,90 @@ namespace VRC2BeatSaber.UI
                 PluginConfig.Instance.Changed();
                 _manager?.CurrentAvatar?.IKController?.ResetFullBodyTracking();
                 NotifyPropertyChanged(nameof(CalibrationLiveText));
+                NotifyPropertyChanged(nameof(FbtLiveStatus));
             }
+        }
+
+        [UIValue("FbtLiveStatus")]
+        public string FbtLiveStatus
+        {
+            get
+            {
+                var ik = _manager?.CurrentAvatar?.IKController;
+                if (ik == null) return ModLocalization.T("no_avatar");
+                if (!PluginConfig.Instance.EnableFullBodyTracking)
+                    return "FBT désactivé";
+                string cal = ik.HasFbtCalibratedOffsets ? "Calibré" : "Non calibré";
+                return $"Trackers : {ik.ActiveFbtSummary} | {cal}";
+            }
+        }
+
+        [UIValue("FbtCalibrationStatus")]
+        public string FbtCalibrationStatus
+        {
+            get
+            {
+                var ik = _manager?.CurrentAvatar?.IKController;
+                if (ik != null && !string.IsNullOrEmpty(ik.FbtStatusMessage))
+                    return ik.FbtStatusMessage;
+                return "Tiens-toi droit face à l'avant puis clique sur Calibrer Trackers (3s).";
+            }
+        }
+
+        [UIValue("FbtUseChestTracker")]
+        public bool FbtUseChestTracker
+        {
+            get => PluginConfig.Instance.FbtUseChestTracker;
+            set { PluginConfig.Instance.FbtUseChestTracker = value; PluginConfig.Instance.Changed(); }
+        }
+
+        [UIValue("FbtHipHeightOffset")]
+        public float FbtHipHeightOffset
+        {
+            get => PluginConfig.Instance.FbtHipHeightOffset;
+            set { PluginConfig.Instance.FbtHipHeightOffset = value; PluginConfig.Instance.Changed(); }
+        }
+
+        [UIValue("FbtHipForwardOffset")]
+        public float FbtHipForwardOffset
+        {
+            get => PluginConfig.Instance.FbtHipForwardOffset;
+            set { PluginConfig.Instance.FbtHipForwardOffset = value; PluginConfig.Instance.Changed(); }
+        }
+
+        [UIValue("FbtHipYawOffset")]
+        public float FbtHipYawOffset
+        {
+            get => PluginConfig.Instance.FbtHipYawOffset;
+            set { PluginConfig.Instance.FbtHipYawOffset = value; PluginConfig.Instance.Changed(); }
+        }
+
+        [UIValue("FbtFootHeightOffset")]
+        public float FbtFootHeightOffset
+        {
+            get => PluginConfig.Instance.FbtFootHeightOffset;
+            set { PluginConfig.Instance.FbtFootHeightOffset = value; PluginConfig.Instance.Changed(); }
+        }
+
+        [UIValue("FbtFootForwardOffset")]
+        public float FbtFootForwardOffset
+        {
+            get => PluginConfig.Instance.FbtFootForwardOffset;
+            set { PluginConfig.Instance.FbtFootForwardOffset = value; PluginConfig.Instance.Changed(); }
+        }
+
+        [UIValue("FbtFootPitchOffset")]
+        public float FbtFootPitchOffset
+        {
+            get => PluginConfig.Instance.FbtFootPitchOffset;
+            set { PluginConfig.Instance.FbtFootPitchOffset = value; PluginConfig.Instance.Changed(); }
+        }
+
+        [UIValue("FbtSmoothing")]
+        public float FbtSmoothing
+        {
+            get => PluginConfig.Instance.FbtSmoothing;
+            set { PluginConfig.Instance.FbtSmoothing = value; PluginConfig.Instance.Changed(); }
         }
 
         [UIValue("EnableLipSync")]

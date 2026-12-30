@@ -52,6 +52,14 @@ namespace VRC2BeatSaber.Configuration
         public virtual bool EnableFullBodyTracking { get; set; } = true;
         public virtual string FbtTrackingSource { get; set; } = "Auto"; // "Auto", "OpenXR", "SteamVR", "OSC"
         public virtual int FbtOscPort { get; set; } = 9000; // 9000 = VRChat OSC standard, 39539 = VMC standard
+        public virtual float FbtHipHeightOffset { get; set; } = 0.0f;
+        public virtual float FbtHipForwardOffset { get; set; } = 0.0f;
+        public virtual float FbtHipYawOffset { get; set; } = 0.0f;
+        public virtual float FbtFootHeightOffset { get; set; } = 0.0f;
+        public virtual float FbtFootForwardOffset { get; set; } = 0.0f;
+        public virtual float FbtFootPitchOffset { get; set; } = 0.0f;
+        public virtual float FbtSmoothing { get; set; } = 0.25f;
+        public virtual bool FbtUseChestTracker { get; set; } = true;
 
         // Microphone LipSync (mouth moves when talking!)
         public virtual bool EnableLipSync { get; set; } = true;

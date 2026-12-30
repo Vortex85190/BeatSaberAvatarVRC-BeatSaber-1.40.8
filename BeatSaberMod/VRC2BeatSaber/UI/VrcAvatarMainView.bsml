@@ -142,5 +142,41 @@
       </scrollable-settings-container>
     </tab>
 
+    <!-- ONGLET 5 : TRACKERS & FULL-BODY (FBT) -->
+    <tab tags="vrc-tabs" tab-name="Trackers (FBT)">
+      <scrollable-settings-container anchor-min-x="0" anchor-max-x="1" anchor-min-y="0" anchor-max-y="1">
+        <horizontal bg="round-rect-panel" pad="2" pref-height="9" min-height="9">
+          <text text="~FbtLiveStatus" font-size="3.0" align="Center" color="#93C5FD" word-wrapping="false" overflow-mode="Ellipsis" />
+        </horizontal>
+
+        <horizontal bg="round-rect-panel" pad="2" pref-height="12" min-height="12">
+          <text text="~FbtCalibrationStatus" font-size="2.8" align="Center" color="#86EFAC" word-wrapping="true" overflow-mode="Ellipsis" />
+        </horizontal>
+
+        <horizontal spacing="2" pad-top="2" pad-bottom="2" pref-height="11" min-height="11">
+          <action-button text="Calibrer Trackers (3s)" on-click="CalibrateFbt" pref-width="64" pref-height="9" />
+          <button text="Reset Trackers" on-click="ResetFbt" pref-width="30" pref-height="9" />
+        </horizontal>
+
+        <toggle-setting text="Suivi corps entier (Full Body)" value="EnableFullBodyTracking" apply-on-change="true" />
+        <dropdown-list-setting text="Source FBT" value="FbtTrackingSource" choices="FbtSourceChoices" apply-on-change="true" />
+        <dropdown-list-setting text="Port OSC FBT" value="FbtOscPortChoice" choices="FbtOscPortChoices" apply-on-change="true" />
+        <toggle-setting text="Utiliser tracker torse (Chest)" value="FbtUseChestTracker" apply-on-change="true" />
+
+        <horizontal bg="round-rect-panel" pad="2" spacing="2" pref-height="10" min-height="10">
+          <text text="Réglages fins des Trackers" font-size="3.2" align="MidlineLeft" color="#93C5FD" word-wrapping="false" overflow-mode="Ellipsis" />
+          <button text="Reset Réglages" on-click="ResetFbtOffsets" pref-width="28" pref-height="7.5" />
+        </horizontal>
+
+        <slider-setting text="Hauteur Hanches (m)" value="FbtHipHeightOffset" min="-0.25" max="0.25" increment="0.01" apply-on-change="true" />
+        <slider-setting text="Hanches Avant / Arrière (m)" value="FbtHipForwardOffset" min="-0.20" max="0.20" increment="0.01" apply-on-change="true" />
+        <slider-setting text="Rotation Hanches (Yaw °)" value="FbtHipYawOffset" min="-180" max="180" increment="5" apply-on-change="true" />
+        <slider-setting text="Hauteur Pieds (m)" value="FbtFootHeightOffset" min="-0.15" max="0.15" increment="0.01" apply-on-change="true" />
+        <slider-setting text="Pieds Avant / Arrière (m)" value="FbtFootForwardOffset" min="-0.15" max="0.15" increment="0.01" apply-on-change="true" />
+        <slider-setting text="Inclinaison Pieds (Pitch °)" value="FbtFootPitchOffset" min="-60" max="60" increment="2" apply-on-change="true" />
+        <slider-setting text="Lissage Trackers" value="FbtSmoothing" min="0" max="0.90" increment="0.05" apply-on-change="true" />
+      </scrollable-settings-container>
+    </tab>
+
   </bg>
 </bg>

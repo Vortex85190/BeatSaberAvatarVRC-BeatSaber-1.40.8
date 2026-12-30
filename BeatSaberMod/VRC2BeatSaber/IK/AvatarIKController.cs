@@ -146,19 +146,78 @@ namespace VRC2BeatSaber.IK
         public bool IsFpfcOrIdleHands { get; private set; }
         public int ActiveFbtTrackerCount => _fbt.ActiveTrackerCount;
         public string ActiveFbtSummary => _fbt.ActiveRolesSummary;
+        public bool HasFbtCalibratedOffsets => _fbt.HasCalibratedOffsets;
         public bool IsCalibrationCountdownRunning { get; private set; }
         public string CalibrationStatusMessage { get; private set; } = "Clique sur Calibrer T-Pose (4s) : debout, bras écartés, tête au milieu.";
+        public string FbtStatusMessage { get; private set; } = "Tiens-toi droit face à l'avant puis clique sur Calibrer Trackers (3s).";
         public float AvatarReferenceEyeHeight => _avatarEyeHeight;
         public float AvatarReferenceArmSpan => _avatarArmSpan;
 
+        private bool _fbtSmoothInit;
+        private Vector3 _smoothWaistPos, _smoothLeftFootPos, _smoothRightFootPos;
+        private Quaternion _smoothWaistRot = Quaternion.identity;
+        private Quaternion _smoothLeftFootRot = Quaternion.identity;
+        private Quaternion _smoothRightFootRot = Quaternion.identity;
+
         public void ResetFullBodyTracking()
         {
+            _fbtSmoothInit = false;
             _fbt.ResetAssignmentsAndOffsets();
             var cfg = PluginConfig.Instance;
             _fbt.EnsureBackendState(
                 cfg != null && cfg.EnableFullBodyTracking,
                 cfg?.FbtTrackingSource ?? "Auto",
                 cfg?.FbtOscPort ?? OscFullBodyReceiver.DefaultOscPort);
+            FbtStatusMessage = "Trackers réinitialisés. Tiens-toi droit puis calibre.";
+        }
+
+        public void StartFbtCalibrationCountdown()
+        {
+            if (IsCalibrationCountdownRunning) return;
+            _calibrationCoroutine = StartCoroutine(CalibrateFbtCoroutine());
+        }
+
+        private System.Collections.IEnumerator CalibrateFbtCoroutine()
+        {
+            IsCalibrationCountdownRunning = true;
+            var cfg = PluginConfig.Instance;
+            if (cfg != null && !cfg.EnableFullBodyTracking)
+            {
+                cfg.EnableFullBodyTracking = true;
+                cfg.Changed();
+            }
+
+            for (int sec = 3; sec >= 1; sec--)
+            {
+                FbtStatusMessage = $"Calibration Trackers dans {sec}s... Tiens-toi droit face à l'avant !";
+                yield return new WaitForSeconds(1f);
+            }
+
+            int calibrated = 0;
+            if (TryGetTrackingPose(out Vector3 fbtHPos, out Quaternion fbtHRot, out _, out _, out _, out _, out _))
+            {
+                Vector3 fbtFwd = fbtHRot * Vector3.forward;
+                fbtFwd.y = 0f;
+                fbtFwd = fbtFwd.sqrMagnitude > 0.001f ? fbtFwd.normalized : Vector3.forward;
+                Quaternion standYaw = Quaternion.LookRotation(fbtFwd, Vector3.up);
+                float scale = ComputeTargetScale(cfg);
+                float wFloor = cfg != null ? cfg.FloorOffset : 0f;
+                Vector3 standRoot = new Vector3(fbtHPos.x, wFloor, fbtHPos.z);
+                Vector3 idealHip = new Vector3(standRoot.x, wFloor + _avatarHipHeight * scale, standRoot.z);
+                Vector3 idealL = new Vector3(standRoot.x, wFloor + _leftFootRestY * scale, standRoot.z) + standYaw * new Vector3(_leftFootRestX * scale, 0f, 0f);
+                Vector3 idealR = new Vector3(standRoot.x, wFloor + _rightFootRestY * scale, standRoot.z) + standYaw * new Vector3(_rightFootRestX * scale, 0f, 0f);
+                calibrated = _fbt.CalibrateFromCurrentStandingPose(
+                    fbtHPos, fbtHRot, standYaw, idealHip, idealL, idealR,
+                    cfg?.FbtTrackingSource ?? "Auto",
+                    cfg?.FbtOscPort ?? OscFullBodyReceiver.DefaultOscPort);
+                _fbtSmoothInit = false;
+            }
+
+            FbtStatusMessage = calibrated > 0
+                ? $"Trackers calibrés : {calibrated} tracker(s) actif(s) [{_fbt.ActiveRolesSummary}]"
+                : "Aucun tracker détecté. Vérifie SteamVR / OpenXR / OSC et réessaie.";
+            IsCalibrationCountdownRunning = false;
+            _calibrationCoroutine = null;
         }
 
         private Coroutine _calibrationCoroutine;
@@ -1130,6 +1189,80 @@ namespace VRC2BeatSaber.IK
                     out fbtPose,
                     cfg.FbtTrackingSource,
                     cfg.FbtOscPort);
+
+                // Apply user-configured FBT fine-tuning offsets & smoothing
+                float hipYawOff = cfg.FbtHipYawOffset;
+                if (Mathf.Abs(hipYawOff) > 0.01f && fbtPose.HasWaist)
+                    fbtPose.WaistRot = Quaternion.AngleAxis(hipYawOff, Vector3.up) * fbtPose.WaistRot;
+
+                if (fbtPose.HasWaist)
+                {
+                    Vector3 waistFwdFlat = fbtPose.WaistRot * Vector3.forward;
+                    waistFwdFlat.y = 0f;
+                    waistFwdFlat = waistFwdFlat.sqrMagnitude > 0.001f ? waistFwdFlat.normalized : (bodyYawRot * Vector3.forward);
+                    fbtPose.WaistPos += Vector3.up * cfg.FbtHipHeightOffset + waistFwdFlat * cfg.FbtHipForwardOffset;
+                }
+
+                Quaternion footPitchQ = Mathf.Abs(cfg.FbtFootPitchOffset) > 0.01f
+                    ? Quaternion.Euler(cfg.FbtFootPitchOffset, 0f, 0f)
+                    : Quaternion.identity;
+                if (fbtPose.HasLeftFoot)
+                {
+                    fbtPose.LeftFootRot = fbtPose.LeftFootRot * footPitchQ;
+                    Vector3 lfFwd = fbtPose.LeftFootRot * Vector3.forward;
+                    lfFwd.y = 0f;
+                    lfFwd = lfFwd.sqrMagnitude > 0.001f ? lfFwd.normalized : (bodyYawRot * Vector3.forward);
+                    fbtPose.LeftFootPos += Vector3.up * cfg.FbtFootHeightOffset + lfFwd * cfg.FbtFootForwardOffset;
+                }
+                if (fbtPose.HasRightFoot)
+                {
+                    fbtPose.RightFootRot = fbtPose.RightFootRot * footPitchQ;
+                    Vector3 rfFwd = fbtPose.RightFootRot * Vector3.forward;
+                    rfFwd.y = 0f;
+                    rfFwd = rfFwd.sqrMagnitude > 0.001f ? rfFwd.normalized : (bodyYawRot * Vector3.forward);
+                    fbtPose.RightFootPos += Vector3.up * cfg.FbtFootHeightOffset + rfFwd * cfg.FbtFootForwardOffset;
+                }
+
+                float fbtSmooth = Mathf.Clamp(cfg.FbtSmoothing, 0f, 0.92f);
+                if (fbtSmooth > 0.005f)
+                {
+                    float alpha = 1f - Mathf.Pow(fbtSmooth, dtFrame * 60f);
+                    if (!_fbtSmoothInit)
+                    {
+                        _smoothWaistPos = fbtPose.WaistPos; _smoothWaistRot = fbtPose.WaistRot;
+                        _smoothLeftFootPos = fbtPose.LeftFootPos; _smoothLeftFootRot = fbtPose.LeftFootRot;
+                        _smoothRightFootPos = fbtPose.RightFootPos; _smoothRightFootRot = fbtPose.RightFootRot;
+                        _fbtSmoothInit = true;
+                    }
+                    else
+                    {
+                        if (fbtPose.HasWaist)
+                        {
+                            _smoothWaistPos = Vector3.Lerp(_smoothWaistPos, fbtPose.WaistPos, alpha);
+                            _smoothWaistRot = Quaternion.Slerp(_smoothWaistRot, fbtPose.WaistRot, alpha);
+                            fbtPose.WaistPos = _smoothWaistPos; fbtPose.WaistRot = _smoothWaistRot;
+                        }
+                        if (fbtPose.HasLeftFoot)
+                        {
+                            _smoothLeftFootPos = Vector3.Lerp(_smoothLeftFootPos, fbtPose.LeftFootPos, alpha);
+                            _smoothLeftFootRot = Quaternion.Slerp(_smoothLeftFootRot, fbtPose.LeftFootRot, alpha);
+                            fbtPose.LeftFootPos = _smoothLeftFootPos; fbtPose.LeftFootRot = _smoothLeftFootRot;
+                        }
+                        if (fbtPose.HasRightFoot)
+                        {
+                            _smoothRightFootPos = Vector3.Lerp(_smoothRightFootPos, fbtPose.RightFootPos, alpha);
+                            _smoothRightFootRot = Quaternion.Slerp(_smoothRightFootRot, fbtPose.RightFootRot, alpha);
+                            fbtPose.RightFootPos = _smoothRightFootPos; fbtPose.RightFootRot = _smoothRightFootRot;
+                        }
+                    }
+                }
+                else
+                {
+                    _fbtSmoothInit = false;
+                }
+
+                if (!cfg.FbtUseChestTracker)
+                    fbtPose.HasChest = false;
 
                 if (fbtPose.HasWaist)
                 {
