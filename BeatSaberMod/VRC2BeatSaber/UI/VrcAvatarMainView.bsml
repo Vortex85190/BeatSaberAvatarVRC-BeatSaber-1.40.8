@@ -191,7 +191,7 @@
           <button text="Actualiser" on-click="RefreshClothingList" pref-width="36" pref-height="9" />
         </horizontal>
 
-        <vertical id="clothing-toggles-container" spacing="1" child-expand-width="true" child-control-height="true" />
+        <vertical id="clothing-toggles-container" spacing="1" vertical-fit="PreferredSize" child-expand-width="true" child-control-width="true" child-control-height="true" />
 
         <horizontal bg="round-rect-panel" pad="2" pref-height="10" min-height="10">
           <text text="Sauvegarde automatique par avatar." font-size="2.6" align="Center" color="#86EFAC" word-wrapping="true" overflow-mode="Ellipsis" />

@@ -334,10 +334,15 @@ namespace VRC2BeatSaber.UI
             try
             {
                 var parserType = typeof(BSMLParser);
-                var prop = parserType.GetProperty("Instance", BindingFlags.Public | BindingFlags.Static)
-                           ?? parserType.GetProperty("instance", BindingFlags.Public | BindingFlags.Static);
+                const BindingFlags staticFlags = BindingFlags.Public | BindingFlags.Static | BindingFlags.FlattenHierarchy;
+                var prop = parserType.GetProperty("Instance", staticFlags)
+                           ?? parserType.GetProperty("instance", staticFlags);
                 object parser = prop?.GetValue(null, null);
-                if (parser == null) return;
+                if (parser == null)
+                {
+                    Plugin.Log?.Warn("Clothing UI: BSMLParser.Instance introuvable.");
+                    return;
+                }
 
                 var parseMethod = parserType.GetMethod(
                     "Parse",

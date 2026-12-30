@@ -72,7 +72,9 @@ namespace VRC2BeatSaber.Avatar
 
         public void SetModMenuOpen(bool open)
         {
+            if (!open && _menuVisualsHost == null) return;
             EnsureMenuVisuals();
+            if (Mirror == null || MiniaturePreview == null) return;
             var cfg = PluginConfig.Instance;
             bool disabledForFpfc = cfg != null && cfg.DisableInFpfc && CameraFixController.IsFpfcModeActive();
             Mirror.SetAvatarTarget(CurrentAvatar?.RootObject?.transform);
