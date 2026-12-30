@@ -399,7 +399,9 @@ namespace VRC2BeatSaber.IK
             cfg.AutoHeightScale = true;
             cfg.ManualScale = 1.0f;
 
-            float bodyScale = Mathf.Clamp(cfg.CalibratedPlayerHeight / Mathf.Max(0.5f, _avatarEyeHeight), 0.5f, 2.0f);
+            // Scale proportionally from arm span ONLY (never force avatar eyes to IRL eye height!)
+            float avatarPalmSpan = Mathf.Max(0.5f, _avatarArmSpan + _leftWristToPalmDist + _rightWristToPalmDist);
+            float bodyScale = 1.0f;
 
             if (validHandSamples >= 4)
             {
@@ -408,20 +410,8 @@ namespace VRC2BeatSaber.IK
 
                 cfg.CalibratedPlayerArmSpan = avgSpan;
                 cfg.CalibrationMode = "Auto";
-
-                // Keep body height true to the player (NEVER giant!) and calibrate ARM LENGTH from T-Pose span!
-                float shoulderSpan = 0.30f * bodyScale;
-                if (_leftUpperArm != null && _rightUpperArm != null)
-                {
-                    float unscaledShoulders = Vector3.Distance(_leftUpperArm.position, _rightUpperArm.position)
-                                              / Mathf.Max(0.001f, transform.lossyScale.y);
-                    if (unscaledShoulders > 0.12f && unscaledShoulders < 0.7f)
-                        shoulderSpan = unscaledShoulders * bodyScale;
-                }
-                float avatarPalmSpan = (_avatarArmSpan + _leftWristToPalmDist + _rightWristToPalmDist) * bodyScale;
-                float armReachAvail = Mathf.Max(0.25f, avatarPalmSpan - shoulderSpan);
-                float armReachNeeded = Mathf.Max(0.25f, avgSpan - shoulderSpan);
-                cfg.ArmScaleMultiplier = Mathf.Clamp(armReachNeeded / armReachAvail, 0.75f, 1.35f);
+                cfg.ArmScaleMultiplier = 1.0f;
+                bodyScale = Mathf.Clamp(avgSpan / avatarPalmSpan, 0.5f, 2.0f);
 
                 // Keep head naturally centered between both arms (clamped so body never drifts far from HMD)
                 cfg.HeadZOffset = Mathf.Clamp(-avgHeadFwd * 0.5f, -0.10f, 0.06f);
@@ -1260,7 +1250,7 @@ namespace VRC2BeatSaber.IK
                 if (_hips != null)
                 {
                     float corrXZ = fbtWaistActive ? 0.25f : 0.85f;
-                    float corrY = fbtWaistActive ? 0.25f : 0.90f;
+                    float corrY = fbtWaistActive ? 0.25f : 0.0f;
                     _hips.position += new Vector3(headErr.x * corrXZ, headErr.y * corrY, headErr.z * corrXZ);
                 }
             }
@@ -1494,7 +1484,10 @@ namespace VRC2BeatSaber.IK
                 return manual;
             }
 
-            float ratio = Mathf.Clamp(cfg.CalibratedPlayerHeight / Mathf.Max(0.5f, _avatarEyeHeight), 0.5f, 2.0f);
+            // Scale proportionally from calibrated arm span (keeps avatar proportions & head height natural!)
+            float avatarPalmSpan = Mathf.Max(0.5f, _avatarArmSpan + _leftWristToPalmDist + _rightWristToPalmDist);
+            float span = cfg.CalibratedPlayerArmSpan > 0.4f ? cfg.CalibratedPlayerArmSpan : avatarPalmSpan;
+            float ratio = Mathf.Clamp(span / avatarPalmSpan, 0.5f, 2.0f);
             return ratio * manual;
         }
 

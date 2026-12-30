@@ -49,7 +49,7 @@ namespace VRC2BeatSaber.Configuration
         public virtual float FingerGripStrength { get; set; } = 0.90f;
         public virtual bool EnableDynamicArmStretch { get; set; } = true;
         public virtual bool EnableWalkAnimation { get; set; } = true;
-        public virtual bool EnableFullBodyTracking { get; set; } = false;
+        public virtual bool EnableFullBodyTracking { get; set; } = true;
         public virtual string FbtTrackingSource { get; set; } = "Auto"; // "Auto", "OpenXR", "SteamVR", "OSC"
         public virtual int FbtOscPort { get; set; } = 9000; // 9000 = VRChat OSC standard, 39539 = VMC standard
 

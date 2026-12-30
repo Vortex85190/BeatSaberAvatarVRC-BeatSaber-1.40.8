@@ -252,7 +252,7 @@ try {
     # ------------------------------------------------------------------
     $cfgType = $bsAsm.GetType("VRC2BeatSaber.Configuration.PluginConfig")
     $cfgInst = [Activator]::CreateInstance($cfgType)
-    Assert-True "PluginConfig.EnableFullBodyTracking defaults to false (0 overhead opt-in)" ($cfgInst.EnableFullBodyTracking -eq $false)
+    Assert-True "PluginConfig.EnableFullBodyTracking defaults to true (Auto FBT detection)" ($cfgInst.EnableFullBodyTracking -eq $true)
 
     $fbtType = $bsAsm.GetType("VRC2BeatSaber.IK.FullBodyTrackerManager")
     $roleType = $bsAsm.GetType("VRC2BeatSaber.IK.FullBodyRole")

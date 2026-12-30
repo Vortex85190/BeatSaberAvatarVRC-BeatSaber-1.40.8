@@ -84,7 +84,9 @@ namespace VRC2BeatSaber.Avatar
             void ScanDir(string dir)
             {
                 if (string.IsNullOrEmpty(dir) || !Directory.Exists(dir)) return;
-                foreach (string path in Directory.GetFiles(dir, "*.vrcbs", SearchOption.TopDirectoryOnly))
+                var files = Directory.GetFiles(dir, "*.vrcbs", SearchOption.TopDirectoryOnly)
+                    .Concat(Directory.GetFiles(dir, "*.vrm", SearchOption.TopDirectoryOnly));
+                foreach (string path in files)
                 {
                     string fileName = Path.GetFileName(path);
                     if (!seenNames.Add(fileName)) continue;
@@ -107,6 +109,49 @@ namespace VRC2BeatSaber.Avatar
         {
             if (entry == null || !File.Exists(entry.FilePath))
                 return null;
+
+            if (entry.FilePath.EndsWith(".vrm", StringComparison.OrdinalIgnoreCase))
+            {
+                try
+                {
+                    _log.Info($"Chargement de l'avatar VRM : {entry.FileName}...");
+                    if (!VrmAvatarLoader.TryLoadVrm(entry.FilePath, entry.DisplayName, _log, out GameObject vrmInstance, out VrcBsAvatarManifest vrmManifest))
+                        return null;
+
+                    VerifyAndRepairShaders(vrmInstance, _log);
+                    OptimizeAvatarRenderersForVR(vrmInstance);
+
+                    var physBones = vrmInstance.AddComponent<VrcPhysBoneSimulator>();
+                    physBones.Initialize(vrmManifest);
+                    physBones.SetQualityPreset(Configuration.PluginConfig.Instance?.AvatarQuality);
+
+                    var lipSync = vrmInstance.AddComponent<AvatarLipSyncController>();
+                    lipSync.Initialize(vrmManifest);
+
+                    var audioLink = vrmInstance.AddComponent<AvatarAudioLinkController>();
+                    audioLink.Initialize();
+
+                    var ik = vrmInstance.AddComponent<AvatarIKController>();
+                    ik.Initialize(vrmManifest, physBones);
+
+                    return new LoadedAvatarInstance
+                    {
+                        Entry = entry,
+                        Manifest = vrmManifest,
+                        Bundle = null,
+                        RootObject = vrmInstance,
+                        IKController = ik,
+                        PhysBones = physBones,
+                        LipSync = lipSync,
+                        AudioLink = audioLink
+                    };
+                }
+                catch (Exception ex)
+                {
+                    _log.Error($"Erreur chargement VRM {entry.FileName} : {ex}");
+                    return null;
+                }
+            }
 
             AssetBundle bundle = null;
             try

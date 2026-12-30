@@ -156,11 +156,10 @@ namespace VRC2BeatSaber.IK
 
                 int initErr = 0;
                 vrInit(ref initErr, ApplicationTypeBackground);
-                if (initErr != 0)
-                    return false;
-
-                _ownsVrSession = true;
-                if (pShutdown != IntPtr.Zero)
+                // If OpenVR is already initialized in this process (e.g. by another mod or SteamVR OpenXR),
+                // vrInit may return an error even though IVRSystem is already accessible via vrGetIface.
+                bool ownsSession = (initErr == 0);
+                if (ownsSession && pShutdown != IntPtr.Zero)
                     _vrShutdown = Marshal.GetDelegateForFunctionPointer<VrShutdownInternalDelegate>(pShutdown);
 
                 IntPtr fnTablePtr = IntPtr.Zero;
@@ -171,13 +170,24 @@ namespace VRC2BeatSaber.IK
                     fnTablePtr = vrGetIface(versions[i], ref ifErr);
                     if (fnTablePtr != IntPtr.Zero && ifErr == 0)
                         break;
+                    fnTablePtr = IntPtr.Zero;
                 }
 
                 if (fnTablePtr == IntPtr.Zero)
                 {
-                    Disconnect();
+                    if (ownsSession)
+                    {
+                        _ownsVrSession = true;
+                        Disconnect();
+                    }
+                    else
+                    {
+                        _vrShutdown = null;
+                    }
                     return false;
                 }
+
+                _ownsVrSession = ownsSession;
 
                 IntPtr pGetPoses = Marshal.ReadIntPtr(fnTablePtr, SlotGetDeviceToAbsoluteTrackingPose * IntPtr.Size);
                 IntPtr pGetClass = Marshal.ReadIntPtr(fnTablePtr, SlotGetTrackedDeviceClass * IntPtr.Size);

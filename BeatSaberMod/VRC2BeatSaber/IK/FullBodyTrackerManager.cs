@@ -358,21 +358,29 @@ namespace VRC2BeatSaber.IK
                 }
 
                 CollectUnityXrSamples(xrOriginPos, xrOriginRot);
-                if (_rawSamples.Count > 0)
+                if (_rawSamples.Count >= 3 || (mode == "OpenXR" && _rawSamples.Count > 0))
                 {
                     backendUsed = "XR";
                     return;
                 }
             }
 
+            int xrCount = _rawSamples.Count;
+
             // 2. Dynamic SteamVR / OpenVR Background backend (Vive 1.0/2.0/3.0/Ultimate, Tundra, SlimeVR/HaritoraX/Standable/Driver4VR SteamVR)
             if (mode == "Auto" || mode == "SteamVR")
             {
+                int prevCount = _rawSamples.Count;
                 int ovrCount = _openVr.CollectTrackers(currentTime, worldHeadPos, worldHeadRot, xrOriginPos, xrOriginRot, _rawSamples);
                 if (ovrCount > 0)
                 {
-                    backendUsed = "SteamVR";
-                    return;
+                    if (ovrCount >= xrCount || mode == "SteamVR")
+                    {
+                        if (prevCount > 0) _rawSamples.RemoveRange(0, prevCount);
+                        backendUsed = "SteamVR";
+                        return;
+                    }
+                    _rawSamples.RemoveRange(prevCount, ovrCount);
                 }
             }
 
@@ -388,12 +396,22 @@ namespace VRC2BeatSaber.IK
                     ComputeXrToWorldTransform(worldHeadPos, worldHeadRot, oscHeadPos, oscHeadRot, out oscOriginPos, out oscOriginRot);
                 }
 
+                int prevCount = _rawSamples.Count;
                 int oscCount = _osc.CopyActiveSamples(nowUtc, oscOriginPos, oscOriginRot, _rawSamples);
                 if (oscCount > 0)
                 {
-                    backendUsed = "OSC";
+                    if (oscCount >= xrCount || mode == "OSC")
+                    {
+                        if (prevCount > 0) _rawSamples.RemoveRange(0, prevCount);
+                        backendUsed = "OSC";
+                        return;
+                    }
+                    _rawSamples.RemoveRange(prevCount, oscCount);
                 }
             }
+
+            if (_rawSamples.Count > 0)
+                backendUsed = "XR";
         }
 
         private void CollectUnityXrSamples(Vector3 xrOriginPos, Quaternion xrOriginRot)
@@ -608,6 +626,7 @@ namespace VRC2BeatSaber.IK
                 InputDeviceCharacteristics.HeadMounted |
                 InputDeviceCharacteristics.Controller |
                 InputDeviceCharacteristics.HeldInHand |
+                InputDeviceCharacteristics.TrackingReference |
                 InputDeviceCharacteristics.EyeTracking;
 
             if ((characteristics & ignoreMask) != 0)
