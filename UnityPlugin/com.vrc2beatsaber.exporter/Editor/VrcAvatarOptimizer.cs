@@ -347,7 +347,7 @@ namespace VRC2BeatSaber.Editor
                     foreach (var tr in rt.targets)
                     {
                         if (tr == null) continue;
-                        string rp = GetRelativePath(clone.transform, tr);
+                        string rp = VrcYamlPhysBoneExtractor.GetRelativePath(clone.transform, tr);
                         if (!string.IsNullOrEmpty(rp) && !paths.Contains(rp))
                             paths.Add(rp);
                     }
