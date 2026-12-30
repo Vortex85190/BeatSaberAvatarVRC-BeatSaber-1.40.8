@@ -20,6 +20,7 @@ namespace VRC2BeatSaber.UI
         private RenderTexture _renderTexture;
         private Material _mirrorMat;
         private Material _frameMat;
+        private Material _opaqueAlphaMat;
         private bool _isVisible;
 
         private Transform _avatarTarget;
@@ -31,33 +32,35 @@ namespace VRC2BeatSaber.UI
         private float _renderInterval = 1f / 36f;
         private int _rtWidth = 1024;
         private int _rtHeight = 1536;
-        private int _rtAntiAliasing = 2;
+        private int _rtAntiAliasing = 1;
 
         public bool IsMirrorActive => _isVisible;
 
         public void ApplyQuality(string qualityPreset)
         {
             string q = (qualityPreset ?? "Haute").Trim();
-            int w, h, aa;
+            int w, h;
             float hz;
 
             if (q.Equals("Basse", System.StringComparison.OrdinalIgnoreCase))
             {
-                w = 512; h = 768; aa = 1; hz = 30f;
+                w = 512; h = 768; hz = 30f;
             }
             else if (q.Equals("Moyenne", System.StringComparison.OrdinalIgnoreCase))
             {
-                w = 768; h = 1152; aa = 2; hz = 30f;
+                w = 768; h = 1152; hz = 30f;
             }
             else if (q.Equals("Ultra", System.StringComparison.OrdinalIgnoreCase))
             {
-                w = 1440; h = 2160; aa = 4; hz = 45f;
+                w = 1440; h = 2160; hz = 45f;
             }
             else // "Haute" (crisp default with avatar-only layer = very fast!)
             {
-                w = 1024; h = 1536; aa = 2; hz = 36f;
+                w = 1024; h = 1536; hz = 36f;
             }
 
+            // Keep MSAA=1 on manual RenderTexture.Render() for 100% DX11 reliability across BS 1.29.1 -> 1.47.0
+            const int aa = 1;
             _renderInterval = 1f / hz;
             if (w == _rtWidth && h == _rtHeight && aa == _rtAntiAliasing && _renderTexture != null)
                 return;
@@ -82,11 +85,12 @@ namespace VRC2BeatSaber.UI
                 _renderTexture = null;
             }
 
-            _renderTexture = new RenderTexture(_rtWidth, _rtHeight, 16, RenderTextureFormat.ARGB32)
+            _renderTexture = new RenderTexture(_rtWidth, _rtHeight, 24, RenderTextureFormat.ARGB32)
             {
                 name = "VRC2BS_MirrorRT",
-                antiAliasing = _rtAntiAliasing,
-                filterMode = FilterMode.Bilinear
+                antiAliasing = 1,
+                filterMode = FilterMode.Bilinear,
+                useMipMap = false
             };
             _renderTexture.Create();
 
@@ -99,7 +103,7 @@ namespace VRC2BeatSaber.UI
             if (_mirrorCam != null)
             {
                 _mirrorCam.targetTexture = _renderTexture;
-                _mirrorCam.allowMSAA = _rtAntiAliasing > 1;
+                _mirrorCam.allowMSAA = false;
             }
             _renderTimer = _renderInterval;
         }
@@ -154,19 +158,21 @@ namespace VRC2BeatSaber.UI
             _mirrorRoot.transform.position = new Vector3(2.10f, 1.32f, 2.25f);
             _mirrorRoot.transform.rotation = Quaternion.Euler(0f, 34f, 0f);
 
-            // RenderTexture sized by active AvatarQuality preset (avatar-only layer 30 -> crisp & fast!)
+            // RenderTexture sized by active AvatarQuality preset (depth=24, AA=1 -> never black on DX11!)
             ApplyQuality(Configuration.PluginConfig.Instance?.AvatarQuality);
-            _renderTexture = new RenderTexture(_rtWidth, _rtHeight, 16, RenderTextureFormat.ARGB32)
+            _renderTexture = new RenderTexture(_rtWidth, _rtHeight, 24, RenderTextureFormat.ARGB32)
             {
                 name = "VRC2BS_MirrorRT",
-                antiAliasing = _rtAntiAliasing,
-                filterMode = FilterMode.Bilinear
+                antiAliasing = 1,
+                filterMode = FilterMode.Bilinear,
+                useMipMap = false
             };
             _renderTexture.Create();
 
             // Outer frame (dark sleek border)
             GameObject frame = GameObject.CreatePrimitive(PrimitiveType.Quad);
             frame.name = "MirrorFrame";
+            frame.layer = 0;
             frame.transform.SetParent(_mirrorRoot.transform, false);
             frame.transform.localPosition = new Vector3(0f, 0f, 0.015f);
             frame.transform.localScale = new Vector3(1.58f, 2.28f, 1f);
@@ -174,8 +180,8 @@ namespace VRC2BeatSaber.UI
 
             bool isSrp = GraphicsSettings.currentRenderPipeline != null;
             Shader unlitColor = isSrp
-                ? (Shader.Find("Universal Render Pipeline/Unlit") ?? Shader.Find("Unlit/Color") ?? Shader.Find("Sprites/Default") ?? Shader.Find("Standard"))
-                : (Shader.Find("Unlit/Color") ?? Shader.Find("Sprites/Default") ?? Shader.Find("Standard"));
+                ? (Shader.Find("Universal Render Pipeline/Unlit") ?? Shader.Find("Sprites/Default") ?? Shader.Find("Unlit/Color") ?? Shader.Find("Standard"))
+                : (Shader.Find("Sprites/Default") ?? Shader.Find("Unlit/Color") ?? Shader.Find("Standard"));
             _frameMat = new Material(unlitColor);
             Color frameCol = new Color(0.28f, 0.16f, 0.55f, 1f);
             if (_frameMat.HasProperty("_BaseColor"))
@@ -184,50 +190,112 @@ namespace VRC2BeatSaber.UI
                 _frameMat.SetColor("_Color", frameCol);
             frame.GetComponent<MeshRenderer>().sharedMaterial = _frameMat;
 
-            // Mirror surface quad (flipped X UV for true mirror reflection!)
+            // Mirror surface quad with horizontally-flipped mesh UVs (works with EVERY shader, incl. Sprites/Default!)
             GameObject glass = GameObject.CreatePrimitive(PrimitiveType.Quad);
             glass.name = "MirrorSurface";
+            glass.layer = 0;
             glass.transform.SetParent(_mirrorRoot.transform, false);
             glass.transform.localPosition = Vector3.zero;
             glass.transform.localScale = new Vector3(1.50f, 2.20f, 1f);
             DestroyCollider(glass);
 
+            var mf = glass.GetComponent<MeshFilter>();
+            if (mf != null && mf.sharedMesh != null)
+            {
+                Mesh flipped = Instantiate(mf.sharedMesh);
+                flipped.name = "VRC2BS_MirrorQuadMesh";
+                Vector2[] uvs = flipped.uv;
+                for (int i = 0; i < uvs.Length; i++)
+                    uvs[i] = new Vector2(1f - uvs[i].x, uvs[i].y);
+                flipped.uv = uvs;
+                mf.sharedMesh = flipped;
+            }
+
+            // Sprites/Default is guaranteed Unlit and present in ALL Beat Saber builds (1.29.1 -> 1.47.0),
+            // never turns black from missing lights!
             Shader unlitTex = isSrp
-                ? (Shader.Find("Universal Render Pipeline/Unlit") ?? Shader.Find("Unlit/Texture") ?? Shader.Find("Sprites/Default") ?? Shader.Find("Standard"))
-                : (Shader.Find("Unlit/Texture") ?? Shader.Find("Sprites/Default") ?? Shader.Find("Standard"));
+                ? (Shader.Find("Universal Render Pipeline/Unlit") ?? Shader.Find("Sprites/Default") ?? Shader.Find("Unlit/Texture") ?? Shader.Find("Standard"))
+                : (Shader.Find("Sprites/Default") ?? Shader.Find("Unlit/Texture") ?? Shader.Find("Standard"));
             _mirrorMat = new Material(unlitTex);
             _mirrorMat.mainTexture = _renderTexture;
-            // Horizontal flip so raising your right hand reflects on the right like a real mirror!
-            _mirrorMat.mainTextureScale = new Vector2(-1f, 1f);
-            _mirrorMat.mainTextureOffset = new Vector2(1f, 0f);
             if (_mirrorMat.HasProperty("_BaseMap"))
-            {
                 _mirrorMat.SetTexture("_BaseMap", _renderTexture);
-                _mirrorMat.SetTextureScale("_BaseMap", new Vector2(-1f, 1f));
-                _mirrorMat.SetTextureOffset("_BaseMap", new Vector2(1f, 0f));
-            }
             if (_mirrorMat.HasProperty("_BaseColor"))
                 _mirrorMat.SetColor("_BaseColor", Color.white);
+            if (_mirrorMat.HasProperty("_Color"))
+                _mirrorMat.SetColor("_Color", Color.white);
             glass.GetComponent<MeshRenderer>().sharedMaterial = _mirrorMat;
 
-            // Dedicated Mirror Camera (manually rendered at 30 Hz for minimal VR GPU overhead!)
+            // Dedicated Mirror Camera (manually rendered at 30-45 Hz for minimal VR GPU overhead!)
             GameObject camObj = new GameObject(MirrorCameraName);
             camObj.transform.SetParent(_mirrorRoot.transform, false);
             _mirrorCam = camObj.AddComponent<Camera>();
             _mirrorCam.targetTexture = _renderTexture;
             _mirrorCam.clearFlags = CameraClearFlags.SolidColor;
-            _mirrorCam.backgroundColor = new Color(0.07f, 0.04f, 0.14f, 1f);
+            _mirrorCam.backgroundColor = new Color(0.08f, 0.05f, 0.16f, 1f);
             _mirrorCam.fieldOfView = 46f;
             _mirrorCam.nearClipPlane = 0.10f;
             _mirrorCam.farClipPlane = 8f;
             _mirrorCam.stereoTargetEye = StereoTargetEyeMask.None;
             _mirrorCam.allowHDR = false;
-            _mirrorCam.allowMSAA = _rtAntiAliasing > 1;
+            _mirrorCam.allowMSAA = false;
             _mirrorCam.useOcclusionCulling = false;
             _mirrorCam.depth = -10f;
             _mirrorCam.enabled = false; // Manual throttled Render() in LateUpdate
             // Render ONLY the isolated avatar layer (zero Beat Saber environment / fog planes / UI occlusion!)
             _mirrorCam.cullingMask = MirrorOnlyMask;
+        }
+
+        private void EnsureOpaqueAlphaMaterial()
+        {
+            if (_opaqueAlphaMat != null) return;
+            Shader shader = Shader.Find("Hidden/Internal-Colored");
+            if (shader == null) return;
+
+            _opaqueAlphaMat = new Material(shader) { hideFlags = HideFlags.HideAndDontSave };
+            _opaqueAlphaMat.SetColor("_Color", new Color(0f, 0f, 0f, 1f));
+            _opaqueAlphaMat.SetInt("_ZWrite", 0);
+            _opaqueAlphaMat.SetInt("_ZTest", (int)CompareFunction.Always);
+            _opaqueAlphaMat.SetInt("_Cull", (int)CullMode.Off);
+
+            if (_opaqueAlphaMat.HasProperty("_ColorMask"))
+            {
+                _opaqueAlphaMat.SetInt("_ColorMask", (int)ColorWriteMask.Alpha);
+                _opaqueAlphaMat.SetInt("_SrcBlend", (int)BlendMode.One);
+                _opaqueAlphaMat.SetInt("_DstBlend", (int)BlendMode.Zero);
+            }
+            else
+            {
+                _opaqueAlphaMat.SetInt("_SrcBlend", (int)BlendMode.One);
+                _opaqueAlphaMat.SetInt("_DstBlend", (int)BlendMode.One);
+            }
+        }
+
+        private void ForceRenderTextureOpaqueAlpha()
+        {
+            if (_renderTexture == null) return;
+            EnsureOpaqueAlphaMaterial();
+            if (_opaqueAlphaMat == null) return;
+
+            RenderTexture prev = RenderTexture.active;
+            try
+            {
+                RenderTexture.active = _renderTexture;
+                GL.PushMatrix();
+                GL.LoadOrtho();
+                _opaqueAlphaMat.SetPass(0);
+                GL.Begin(GL.QUADS);
+                GL.Vertex3(0f, 0f, 0f);
+                GL.Vertex3(0f, 1f, 0f);
+                GL.Vertex3(1f, 1f, 0f);
+                GL.Vertex3(1f, 0f, 0f);
+                GL.End();
+                GL.PopMatrix();
+            }
+            finally
+            {
+                RenderTexture.active = prev;
+            }
         }
 
         private void SetActiveInternal(bool active)
@@ -263,6 +331,7 @@ namespace VRC2BeatSaber.UI
 
             _mirrorCam.transform.position = camPos;
             _mirrorCam.transform.LookAt(lookCenter, Vector3.up);
+            _mirrorCam.ResetProjectionMatrix();
 
             // Isolate ONLY the avatar's renderers onto MirrorOnlyLayer during this render pass
             // so Beat Saber's environment/walls/blue fog planes NEVER obscure the reflection!
@@ -283,6 +352,9 @@ namespace VRC2BeatSaber.UI
                 }
 
                 _mirrorCam.Render();
+                // Beat Saber avatar shaders write AvatarBloom (often 0.0!) into the Alpha channel:
+                // force Alpha=1.0 on the mirror RT so the avatar NEVER turns transparent/black!
+                ForceRenderTextureOpaqueAlpha();
             }
             finally
             {
@@ -311,6 +383,7 @@ namespace VRC2BeatSaber.UI
             }
             if (_mirrorMat != null) Destroy(_mirrorMat);
             if (_frameMat != null) Destroy(_frameMat);
+            if (_opaqueAlphaMat != null) Destroy(_opaqueAlphaMat);
             if (_mirrorRoot != null) Destroy(_mirrorRoot);
         }
     }
