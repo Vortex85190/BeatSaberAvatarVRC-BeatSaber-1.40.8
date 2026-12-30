@@ -245,10 +245,29 @@ namespace VRC2BeatSaber.Editor
                 manifest.stats.resolvedConstraints = ApplyParentConstraints(clone.transform, anim, sourceExtraction.parentConstraints);
                 manifest.stats.mergedClothingBones = MergeClothingArmatures(clone.transform, anim);
 
-                // 3. Remove inactive toggles / clutter if requested
+                // 2b. Extract VRChat Expressions Radial Menu clothing toggles (from VRCAvatarDescriptor + FX AnimatorController!)
+                var radialToggles = ExtractVrcRadialClothingToggles(sourceAvatar, clone.transform);
+                var radialProtectedTransforms = new HashSet<Transform>();
+                foreach (var rt in radialToggles)
+                {
+                    foreach (var tr in rt.targets)
+                    {
+                        if (tr != null)
+                        {
+                            Transform cur = tr;
+                            while (cur != null && cur != clone.transform)
+                            {
+                                radialProtectedTransforms.Add(cur);
+                                cur = cur.parent;
+                            }
+                        }
+                    }
+                }
+
+                // 3. Remove inactive toggles / clutter if requested (keep radial-menu clothing toggles intact!)
                 EditorUtility.DisplayProgressBar("VRC2BeatSaber", "Nettoyage de la hiérarchie et des scripts VRC...", 0.24f);
                 if (settings.removeInactiveObjects)
-                    RemoveInactiveGameObjects(clone.transform);
+                    RemoveInactiveGameObjects(clone.transform, radialProtectedTransforms);
 
                 if (settings.removeAudioAndLights)
                     RemoveHeavyNonAvatarComponents(clone);
@@ -320,6 +339,28 @@ namespace VRC2BeatSaber.Editor
                 manifest.colliders = validColliders;
                 manifest.stats.physBoneCount = validPhysBones.Count;
                 manifest.stats.colliderCount = validColliders.Count;
+
+                // Record resolved VRChat radial-menu clothing toggles in manifest!
+                foreach (var rt in radialToggles)
+                {
+                    var paths = new List<string>();
+                    foreach (var tr in rt.targets)
+                    {
+                        if (tr == null) continue;
+                        string rp = GetRelativePath(clone.transform, tr);
+                        if (!string.IsNullOrEmpty(rp) && !paths.Contains(rp))
+                            paths.Add(rp);
+                    }
+                    if (paths.Count > 0)
+                    {
+                        manifest.clothingToggles.Add(new VrcBsClothingToggleData
+                        {
+                            name = rt.name,
+                            targetPaths = paths,
+                            defaultOn = rt.defaultOn
+                        });
+                    }
+                }
 
                 // 6. Mesh & Blendshape optimization (always preserves blink + lip-sync visemes!)
                 EditorUtility.DisplayProgressBar("VRC2BeatSaber", "Optimisation des meshes et blendshapes...", 0.50f);
@@ -453,12 +494,189 @@ namespace VRC2BeatSaber.Editor
             }
         }
 
-        private static void RemoveInactiveGameObjects(Transform root)
+        private struct RadialToggleExtracted
+        {
+            public string name;
+            public List<Transform> targets;
+            public bool defaultOn;
+        }
+
+        private static List<RadialToggleExtracted> ExtractVrcRadialClothingToggles(GameObject sourceAvatar, Transform cloneRoot)
+        {
+            var results = new List<RadialToggleExtracted>();
+            if (sourceAvatar == null || cloneRoot == null) return results;
+
+            try
+            {
+                // Find VRCAvatarDescriptor via reflection (no hard VRCSDK dependency!)
+                Component vrcDesc = null;
+                foreach (var comp in sourceAvatar.GetComponents<Component>())
+                {
+                    if (comp != null && comp.GetType().Name == "VRCAvatarDescriptor")
+                    {
+                        vrcDesc = comp;
+                        break;
+                    }
+                }
+                if (vrcDesc == null) return results;
+
+                // 1. Collect toggle controls (name -> parameter name) recursively from VRCExpressionsMenu
+                var paramToMenuName = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+                var visitedMenus = new HashSet<object>();
+                object rootMenu = vrcDesc.GetType().GetField("expressionsMenu")?.GetValue(vrcDesc);
+                CollectVrcMenuToggleParams(rootMenu, "", paramToMenuName, visitedMenus);
+                if (paramToMenuName.Count == 0) return results;
+
+                // 2. Find FX AnimatorController from baseAnimationLayers
+                var fxControllers = new List<UnityEditor.Animations.AnimatorController>();
+                object baseLayersObj = vrcDesc.GetType().GetField("baseAnimationLayers")?.GetValue(vrcDesc);
+                if (baseLayersObj is Array layersArr)
+                {
+                    foreach (object layer in layersArr)
+                    {
+                        if (layer == null) continue;
+                        var lt = layer.GetType();
+                        object animCtrl = lt.GetField("animatorController")?.GetValue(layer);
+                        if (animCtrl is UnityEditor.Animations.AnimatorController ac && !fxControllers.Contains(ac))
+                            fxControllers.Add(ac);
+                    }
+                }
+                if (fxControllers.Count == 0) return results;
+
+                // 3. Map each menu parameter to GameObject paths toggled via m_IsActive in FX clips
+                var paramToPaths = new Dictionary<string, HashSet<string>>(StringComparer.OrdinalIgnoreCase);
+                foreach (var ac in fxControllers)
+                {
+                    foreach (var layer in ac.layers)
+                    {
+                        if (layer?.stateMachine == null) continue;
+                        CollectAnimatorTogglePaths(layer.stateMachine, paramToMenuName, paramToPaths);
+                    }
+                }
+
+                // 4. Resolve paths on cloneRoot and keep only real clothing/accessory targets (skipping Body/Fur!)
+                var usedNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                foreach (var kv in paramToPaths)
+                {
+                    string displayName = paramToMenuName.TryGetValue(kv.Key, out string n) && !string.IsNullOrEmpty(n) ? n : kv.Key;
+                    if (!usedNames.Add(displayName)) continue;
+
+                    var targets = new List<Transform>();
+                    bool anyActive = false;
+                    foreach (var path in kv.Value)
+                    {
+                        if (string.IsNullOrEmpty(path)) continue;
+                        Transform tr = cloneRoot.Find(path);
+                        if (tr == null) continue;
+                        if (tr.GetComponentInChildren<Renderer>(true) == null) continue;
+                        targets.Add(tr);
+                        if (tr.gameObject.activeSelf) anyActive = true;
+                    }
+                    if (targets.Count > 0)
+                    {
+                        results.Add(new RadialToggleExtracted
+                        {
+                            name = displayName,
+                            targets = targets,
+                            defaultOn = anyActive
+                        });
+                    }
+                }
+            }
+            catch (Exception ex)
+            {
+                Debug.LogWarning($"[VRC2BS] Extraction roue d'expressions VRC ignorée : {ex.Message}");
+            }
+
+            return results;
+        }
+
+        private static void CollectVrcMenuToggleParams(object menu, string prefix, Dictionary<string, string> outMap, HashSet<object> visited)
+        {
+            if (menu == null || !visited.Add(menu)) return;
+            var controlsObj = menu.GetType().GetField("controls")?.GetValue(menu) as System.Collections.IEnumerable;
+            if (controlsObj == null) return;
+
+            foreach (object ctrl in controlsObj)
+            {
+                if (ctrl == null) continue;
+                var ct = ctrl.GetType();
+                string name = (ct.GetField("name")?.GetValue(ctrl) as string ?? "").Trim();
+                object typeVal = ct.GetField("type")?.GetValue(ctrl);
+                string typeStr = typeVal != null ? typeVal.ToString() : "";
+
+                if (typeStr == "SubMenu")
+                {
+                    object subMenu = ct.GetField("subMenu")?.GetValue(ctrl);
+                    string nextPrefix = string.IsNullOrEmpty(name) ? prefix : (string.IsNullOrEmpty(prefix) ? name : $"{prefix} / {name}");
+                    CollectVrcMenuToggleParams(subMenu, nextPrefix, outMap, visited);
+                }
+                else if (typeStr == "Toggle" || typeStr == "Button")
+                {
+                    object paramObj = ct.GetField("parameter")?.GetValue(ctrl);
+                    string paramName = paramObj?.GetType().GetField("name")?.GetValue(paramObj) as string;
+                    if (!string.IsNullOrEmpty(paramName) && !outMap.ContainsKey(paramName))
+                    {
+                        string label = string.IsNullOrEmpty(name) ? paramName : (string.IsNullOrEmpty(prefix) ? name : $"{prefix} - {name}");
+                        outMap[paramName] = label;
+                    }
+                }
+            }
+        }
+
+        private static void CollectAnimatorTogglePaths(
+            UnityEditor.Animations.AnimatorStateMachine sm,
+            Dictionary<string, string> menuParams,
+            Dictionary<string, HashSet<string>> outParamPaths)
+        {
+            if (sm == null) return;
+            var transitions = new List<UnityEditor.Animations.AnimatorStateTransition>();
+            transitions.AddRange(sm.anyStateTransitions);
+            foreach (var cs in sm.states)
+                if (cs.state != null) transitions.AddRange(cs.state.transitions);
+
+            foreach (var tr in transitions)
+            {
+                if (tr == null || tr.destinationState == null) continue;
+                var clip = tr.destinationState.motion as AnimationClip;
+                if (clip == null) continue;
+
+                string matchedParam = null;
+                foreach (var cond in tr.conditions)
+                {
+                    if (!string.IsNullOrEmpty(cond.parameter) && menuParams.ContainsKey(cond.parameter))
+                    {
+                        matchedParam = cond.parameter;
+                        break;
+                    }
+                }
+                if (matchedParam == null) continue;
+
+                foreach (var binding in AnimationUtility.GetCurveBindings(clip))
+                {
+                    if (binding.type == typeof(GameObject) && binding.propertyName == "m_IsActive" && !string.IsNullOrEmpty(binding.path))
+                    {
+                        if (!outParamPaths.TryGetValue(matchedParam, out var set))
+                        {
+                            set = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                            outParamPaths[matchedParam] = set;
+                        }
+                        set.Add(binding.path);
+                    }
+                }
+            }
+
+            foreach (var sub in sm.stateMachines)
+                CollectAnimatorTogglePaths(sub.stateMachine, menuParams, outParamPaths);
+        }
+
+        private static void RemoveInactiveGameObjects(Transform root, HashSet<Transform> protectedTransforms = null)
         {
             var toDelete = new List<GameObject>();
             foreach (Transform t in root.GetComponentsInChildren<Transform>(true))
             {
                 if (t == root) continue;
+                if (protectedTransforms != null && protectedTransforms.Contains(t)) continue;
                 if (!t.gameObject.activeSelf)
                 {
                     // Only remove if it doesn't contain humanoid bones needed by Animator

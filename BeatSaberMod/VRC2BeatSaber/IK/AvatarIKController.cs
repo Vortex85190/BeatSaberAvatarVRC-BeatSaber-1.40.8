@@ -2750,74 +2750,345 @@ namespace VRC2BeatSaber.IK
             }
         }
 
-        // --- Clothing / Outfit Toggles (per-avatar persistence) ---
+        // --- Clothing / Outfit Toggles (VRChat radial-menu style, strictly excluding Body / Fur / Anatomy!) ---
+
+        private static readonly HashSet<string> ClothingFolderTokens = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+        {
+            "cloth", "clothes", "clothing", "outfit", "outfits", "apparel", "wardrobe",
+            "wearable", "wearables", "accessory", "accessories", "acc", "vetement", "vetements",
+            "tenue", "tenues", "garment", "garments", "costume", "costumes", "toggle", "toggles",
+            "prop", "props", "gear", "equip", "item", "items", "wear", "outfitsroot", "clothesroot"
+        };
+
+        private static readonly HashSet<string> ExplicitClothingTokens = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+        {
+            "shirt", "tshirt", "tee", "hoodie", "jacket", "coat", "sweater", "sweatshirt", "vest",
+            "top", "tank", "tanktop", "crop", "croptop", "bra", "bikini", "swimsuit", "pants",
+            "trousers", "jeans", "shorts", "short", "skirt", "dress", "leggings", "tights",
+            "stockings", "thighhigh", "thighhighs", "socks", "sock", "shoes", "shoe", "boots", "boot",
+            "sneakers", "sneaker", "heels", "heel", "sandals", "sandal", "slippers", "slipper",
+            "gloves", "glove", "mittens", "sleeves", "sleeve", "armwarmer", "armwarmers",
+            "legwarmer", "legwarmers", "hat", "cap", "beanie", "beret", "crown", "tiara",
+            "headband", "bandana", "scarf", "tie", "bowtie", "necktie", "collar", "choker",
+            "necklace", "pendant", "bracelet", "ring", "rings", "earring", "earrings", "piercing",
+            "piercings", "glasses", "sunglasses", "shades", "goggles", "visor", "mask", "belt",
+            "harness", "strap", "straps", "buckle", "bag", "backpack", "pouch", "holster", "cape",
+            "cloak", "poncho", "apron", "armor", "pauldron", "gauntlet", "plush", "plushie",
+            "headphones", "headset", "earpiece", "badge", "lanyard", "watch", "ribbon", "bow",
+            "underwear", "boxer", "boxers", "brief", "briefs", "panties", "lingerie", "suit",
+            "bodysuit", "uniform", "kimono", "yukata", "haori", "obi", "robe", "cardigan",
+            "pullover", "jersey", "overalls", "jumpsuit", "romper", "garter", "fishnet", "cuff",
+            "cuffs", "anklet", "anklets", "leash", "tag", "bell", "zipper", "pocket", "patch",
+            "sword", "weapon", "staff", "wand", "gun", "katana", "shield", "guitar", "phone",
+            "drink", "cup", "mug", "lollipop", "flower", "rose", "halo", "windbreaker", "tracksuit",
+            "jogger", "joggers", "cargo", "denim", "flannel", "blazer", "trench", "parka", "tunic",
+            "corset", "shawl", "fedora", "hood", "monocle", "eyepatch", "blindfold", "amulet",
+            "brooch", "scrunchie", "wristband", "sweatband", "kneepad", "suspenders", "sash",
+            "clothe", "clothes", "clothing", "outfit", "accessory", "accessories", "vetement", "tenue"
+        };
+
+        private static readonly HashSet<string> AnatomyExcludeTokens = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+        {
+            "body", "fur", "fluff", "floof", "head", "face", "eye", "eyes", "eyeball", "eyeballs",
+            "iris", "pupil", "cornea", "eyeshine", "eyelash", "eyelashes", "lash", "lashes",
+            "eyebrow", "eyebrows", "brow", "brows", "teeth", "tooth", "fang", "fangs", "tongue",
+            "mouth", "innermouth", "jaw", "gum", "gums", "ear", "ears", "tail", "hair", "mane",
+            "whisker", "whiskers", "muzzle", "snout", "nose", "beak", "skin", "base", "flesh",
+            "paw", "paws", "bean", "beans", "pad", "pads", "claw", "claws", "nail", "nails",
+            "hand", "hands", "foot", "feet", "leg", "legs", "arm", "arms", "torso", "chest",
+            "neck", "pelvis", "wing", "wings", "horn", "horns", "antler", "antlers", "feather",
+            "feathers", "scale", "scales", "tuft", "tufts", "cheek", "cheeks", "lip", "lips",
+            "eyelid", "eyelids", "sclera", "tear", "tears", "blush", "corps", "fourrure", "tete",
+            "visage", "yeux", "oreille", "oreilles", "queue", "poil", "poils", "peau", "skeleton",
+            "armature", "hips", "spine", "collider", "physbone", "avatar", "character", "model",
+            "fox", "wolf", "cat", "dog", "dragon", "protogen", "canine", "feline", "furry",
+            "nardo", "nardoragon", "rex", "rexouium", "novabeast", "wickerbeast", "avali", "skylar"
+        };
+
+        private static List<string> TokenizeIdentifier(string raw)
+        {
+            var tokens = new List<string>();
+            if (string.IsNullOrEmpty(raw)) return tokens;
+
+            var sb = new System.Text.StringBuilder();
+            for (int i = 0; i < raw.Length; i++)
+            {
+                char c = raw[i];
+                if (!char.IsLetter(c))
+                {
+                    if (sb.Length > 0) { tokens.Add(sb.ToString()); sb.Clear(); }
+                    continue;
+                }
+                // Split CamelCase boundaries (e.g. "FurFluff" -> "Fur", "Fluff")
+                if (sb.Length > 0 && char.IsUpper(c) && char.IsLower(raw[i - 1]))
+                {
+                    tokens.Add(sb.ToString());
+                    sb.Clear();
+                }
+                sb.Append(char.ToLowerInvariant(c));
+            }
+            if (sb.Length > 0) tokens.Add(sb.ToString());
+            return tokens;
+        }
+
+        private static bool HasVisemeOrFaceBlendShapes(Renderer r)
+        {
+            if (!(r is SkinnedMeshRenderer smr) || smr.sharedMesh == null) return false;
+            int count = smr.sharedMesh.blendShapeCount;
+            if (count == 0) return false;
+            for (int i = 0; i < count; i++)
+            {
+                string bn = smr.sharedMesh.GetBlendShapeName(i).ToLowerInvariant();
+                if (bn.Contains("vrc.v_") || bn.Contains("viseme") || bn.Contains("fcl_mth_") || bn.Contains("fcl_eye_"))
+                    return true;
+            }
+            return false;
+        }
+
+        private bool IsBodyOrAnatomyRenderer(Renderer r, string relPath, out bool inClothingFolder, out bool matchesClothingKeyword)
+        {
+            inClothingFolder = false;
+            matchesClothingKeyword = false;
+
+            if (r == null || string.IsNullOrEmpty(relPath)) return true;
+
+            // Never treat LipSync or Blink face/body renderer as clothing!
+            if (_manifest != null)
+            {
+                if (!string.IsNullOrEmpty(_manifest.lipSyncRendererPath) &&
+                    relPath.Equals(_manifest.lipSyncRendererPath, StringComparison.OrdinalIgnoreCase))
+                    return true;
+                if (!string.IsNullOrEmpty(_manifest.blinkRendererPath) &&
+                    relPath.Equals(_manifest.blinkRendererPath, StringComparison.OrdinalIgnoreCase))
+                    return true;
+            }
+
+            if (HasVisemeOrFaceBlendShapes(r))
+                return true;
+
+            string[] segments = relPath.Split('/');
+            for (int s = 0; s < segments.Length - 1; s++)
+            {
+                foreach (var tok in TokenizeIdentifier(segments[s]))
+                {
+                    if (ClothingFolderTokens.Contains(tok))
+                        inClothingFolder = true;
+                }
+            }
+
+            string leaf = segments[segments.Length - 1];
+            var leafTokens = TokenizeIdentifier(leaf);
+            bool hasAnatomy = false;
+            foreach (var tok in leafTokens)
+            {
+                if (ExplicitClothingTokens.Contains(tok))
+                    matchesClothingKeyword = true;
+                if (AnatomyExcludeTokens.Contains(tok))
+                    hasAnatomy = true;
+            }
+
+            // Explicit clothing keywords (e.g. "Fur_Coat", "Arm_Warmers", "Ear_Ring", "Tail_Ribbon", "Body_Suit")
+            // ALWAYS beat anatomy tokens!
+            if (matchesClothingKeyword)
+                return false;
+
+            // Anything purely named Body / Fur / Eyes / Head / Hair / Ears / Tail / Paws / Claws is NEVER clothing!
+            if (hasAnatomy)
+                return true;
+
+            return false;
+        }
 
         public List<string> GetClothingRendererPaths()
         {
             var result = new List<string>();
+
+            // 1. If the .vrcbs manifest explicitly recorded VRChat Radial Menu clothing toggles, use them directly!
+            if (_manifest?.clothingToggles != null && _manifest.clothingToggles.Count > 0)
+            {
+                for (int i = 0; i < _manifest.clothingToggles.Count; i++)
+                {
+                    var t = _manifest.clothingToggles[i];
+                    if (t != null && !string.IsNullOrEmpty(t.name) && t.targetPaths != null && t.targetPaths.Count > 0)
+                        result.Add("VRC:" + t.name);
+                }
+                if (result.Count > 0) return result;
+            }
+
+            // 2. Otherwise inspect avatar renderers, strictly excluding Body / Fur / Face / Anatomy
             var renderers = GetComponentsInChildren<Renderer>(true);
+            var folderOrKeywordHits = new List<string>();
+            var inactiveNonAnatomyHits = new List<string>();
+
             for (int i = 0; i < renderers.Length; i++)
             {
                 var r = renderers[i];
                 if (r == null) continue;
                 if (!(r is SkinnedMeshRenderer) && !(r is MeshRenderer)) continue;
+
                 string rel = GetRelativePath(transform, r.transform);
-                if (!string.IsNullOrEmpty(rel))
-                    result.Add(rel);
+                if (string.IsNullOrEmpty(rel)) continue;
+
+                if (IsBodyOrAnatomyRenderer(r, rel, out bool inClothingFolder, out bool matchesClothingKeyword))
+                    continue;
+
+                if (inClothingFolder || matchesClothingKeyword)
+                {
+                    folderOrKeywordHits.Add(rel);
+                }
+                else if (!r.gameObject.activeSelf || !r.enabled)
+                {
+                    // VRChat radial menu toggles are very often inactive GameObjects by default
+                    inactiveNonAnatomyHits.Add(rel);
+                }
             }
+
+            // Always include explicit clothing folder/keyword items + inactive radial-menu toggle candidates
+            var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var p in folderOrKeywordHits)
+                if (seen.Add(p)) result.Add(p);
+            foreach (var p in inactiveNonAnatomyHits)
+                if (seen.Add(p)) result.Add(p);
+
+            // Only if NOTHING matched clothing folders/keywords/inactive toggles, fall back to remaining non-anatomy renderers
+            if (result.Count == 0)
+            {
+                for (int i = 0; i < renderers.Length; i++)
+                {
+                    var r = renderers[i];
+                    if (r == null) continue;
+                    if (!(r is SkinnedMeshRenderer) && !(r is MeshRenderer)) continue;
+                    string rel = GetRelativePath(transform, r.transform);
+                    if (string.IsNullOrEmpty(rel)) continue;
+                    if (IsBodyOrAnatomyRenderer(r, rel, out _, out _)) continue;
+                    if (seen.Add(rel)) result.Add(rel);
+                }
+            }
+
             result.Sort(StringComparer.OrdinalIgnoreCase);
             return result;
         }
 
-        public bool IsClothingVisible(string relPath)
+        private List<Transform> ResolveClothingTargets(string key)
         {
-            if (string.IsNullOrEmpty(relPath)) return true;
-            var tr = transform.Find(relPath);
-            if (tr == null) return true;
-            var r = tr.GetComponent<Renderer>();
-            if (r == null) return true;
-            return !_hiddenClothingRenderers.Contains(r) && r.enabled;
+            var targets = new List<Transform>();
+            if (string.IsNullOrEmpty(key)) return targets;
+
+            if (key.StartsWith("VRC:", StringComparison.Ordinal) && _manifest?.clothingToggles != null)
+            {
+                string name = key.Substring(4);
+                for (int i = 0; i < _manifest.clothingToggles.Count; i++)
+                {
+                    var t = _manifest.clothingToggles[i];
+                    if (t != null && string.Equals(t.name, name, StringComparison.OrdinalIgnoreCase))
+                    {
+                        foreach (var p in t.targetPaths)
+                        {
+                            var tr = transform.Find(p);
+                            if (tr != null) targets.Add(tr);
+                        }
+                        break;
+                    }
+                }
+                return targets;
+            }
+
+            var direct = transform.Find(key);
+            if (direct != null) targets.Add(direct);
+            return targets;
         }
 
-        public void SetClothingVisible(string relPath, bool visible, string avatarFileName)
+        public bool IsClothingVisible(string key)
         {
-            if (string.IsNullOrEmpty(relPath)) return;
-            var tr = transform.Find(relPath);
-            if (tr == null) return;
-            var r = tr.GetComponent<Renderer>();
-            if (r == null) return;
+            var targets = ResolveClothingTargets(key);
+            if (targets.Count == 0) return false;
+            for (int i = 0; i < targets.Count; i++)
+            {
+                var tr = targets[i];
+                if (tr == null) continue;
+                var r = tr.GetComponent<Renderer>();
+                if (r != null)
+                {
+                    if (tr.gameObject.activeInHierarchy && r.enabled && !_hiddenClothingRenderers.Contains(r))
+                        return true;
+                }
+                else if (tr.gameObject.activeInHierarchy)
+                {
+                    return true;
+                }
+            }
+            return false;
+        }
 
+        private void ActivateHierarchyUpToRoot(Transform target)
+        {
+            Transform cur = target;
+            while (cur != null && cur != transform)
+            {
+                if (!cur.gameObject.activeSelf)
+                    cur.gameObject.SetActive(true);
+                cur = cur.parent;
+            }
+        }
+
+        private void ApplyClothingTargetState(Transform tr, bool visible)
+        {
+            if (tr == null) return;
+            var renderers = tr.GetComponentsInChildren<Renderer>(true);
             if (visible)
             {
-                _hiddenClothingRenderers.Remove(r);
-                r.enabled = true;
+                ActivateHierarchyUpToRoot(tr);
+                for (int i = 0; i < renderers.Length; i++)
+                {
+                    var r = renderers[i];
+                    if (r == null) continue;
+                    _hiddenClothingRenderers.Remove(r);
+                    r.enabled = true;
+                }
             }
             else
             {
-                _hiddenClothingRenderers.Add(r);
-                r.enabled = false;
+                tr.gameObject.SetActive(false);
+                for (int i = 0; i < renderers.Length; i++)
+                {
+                    var r = renderers[i];
+                    if (r == null) continue;
+                    _hiddenClothingRenderers.Add(r);
+                    r.enabled = false;
+                }
             }
+        }
+
+        public void SetClothingVisible(string key, bool visible, string avatarFileName)
+        {
+            var targets = ResolveClothingTargets(key);
+            if (targets.Count == 0) return;
+
+            for (int i = 0; i < targets.Count; i++)
+                ApplyClothingTargetState(targets[i], visible);
 
             if (!string.IsNullOrEmpty(avatarFileName))
             {
-                var hidden = LoadHiddenClothingSet(avatarFileName);
-                if (visible) hidden.Remove(relPath);
-                else hidden.Add(relPath);
-                SaveHiddenClothingSet(avatarFileName, hidden);
+                var overrides = LoadClothingOverrides(avatarFileName);
+                overrides[key] = visible;
+                SaveClothingOverrides(avatarFileName, overrides);
             }
         }
 
         public void ShowAllClothing(string avatarFileName)
         {
-            foreach (var r in _hiddenClothingRenderers)
+            var items = GetClothingRendererPaths();
+            for (int i = 0; i < items.Count; i++)
             {
-                if (r != null) r.enabled = true;
+                var targets = ResolveClothingTargets(items[i]);
+                for (int j = 0; j < targets.Count; j++)
+                    ApplyClothingTargetState(targets[j], true);
             }
             _hiddenClothingRenderers.Clear();
 
             if (!string.IsNullOrEmpty(avatarFileName))
             {
-                SaveHiddenClothingSet(avatarFileName, new HashSet<string>(StringComparer.OrdinalIgnoreCase));
+                SaveClothingOverrides(avatarFileName, new Dictionary<string, bool>(StringComparer.OrdinalIgnoreCase));
             }
         }
 
@@ -2826,21 +3097,37 @@ namespace VRC2BeatSaber.IK
             _hiddenClothingRenderers.Clear();
             if (string.IsNullOrEmpty(avatarFileName)) return;
 
-            var hidden = LoadHiddenClothingSet(avatarFileName);
-            if (hidden.Count == 0) return;
+            var overrides = LoadClothingOverrides(avatarFileName);
+            if (overrides.Count == 0) return;
 
-            foreach (var path in hidden)
+            foreach (var kv in overrides)
             {
-                var tr = transform.Find(path);
-                if (tr == null) continue;
-                var r = tr.GetComponent<Renderer>();
-                if (r == null) continue;
-                _hiddenClothingRenderers.Add(r);
-                r.enabled = false;
+                // Safety: never apply a stale saved hide onto a Body/Fur/Anatomy renderer!
+                if (!kv.Key.StartsWith("VRC:", StringComparison.Ordinal))
+                {
+                    var direct = transform.Find(kv.Key);
+                    var r = direct != null ? direct.GetComponent<Renderer>() : null;
+                    if (r != null && IsBodyOrAnatomyRenderer(r, kv.Key, out _, out _))
+                        continue;
+                }
+
+                var targets = ResolveClothingTargets(kv.Key);
+                for (int i = 0; i < targets.Count; i++)
+                    ApplyClothingTargetState(targets[i], kv.Value);
             }
         }
 
-        public int HiddenClothingCount => _hiddenClothingRenderers.Count;
+        public int HiddenClothingCount
+        {
+            get
+            {
+                var items = GetClothingRendererPaths();
+                int hidden = 0;
+                for (int i = 0; i < items.Count; i++)
+                    if (!IsClothingVisible(items[i])) hidden++;
+                return hidden;
+            }
+        }
 
         private static string GetRelativePath(Transform root, Transform target)
         {
@@ -2857,9 +3144,9 @@ namespace VRC2BeatSaber.IK
             return string.Join("/", parts);
         }
 
-        private static Dictionary<string, HashSet<string>> ParseAllHiddenClothing()
+        private static Dictionary<string, Dictionary<string, bool>> ParseAllClothingOverrides()
         {
-            var dict = new Dictionary<string, HashSet<string>>(StringComparer.OrdinalIgnoreCase);
+            var dict = new Dictionary<string, Dictionary<string, bool>>(StringComparer.OrdinalIgnoreCase);
             string raw = PluginConfig.Instance?.HiddenClothingByAvatar ?? "";
             if (string.IsNullOrEmpty(raw)) return dict;
 
@@ -2868,41 +3155,53 @@ namespace VRC2BeatSaber.IK
             {
                 int sep = entry.IndexOf("::", StringComparison.Ordinal);
                 if (sep <= 0) continue;
-                string key = entry.Substring(0, sep);
+                string avatarKey = entry.Substring(0, sep);
                 string vals = entry.Substring(sep + 2);
-                var set = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                var map = new Dictionary<string, bool>(StringComparer.OrdinalIgnoreCase);
                 foreach (var p in vals.Split(new[] { ";;" }, StringSplitOptions.RemoveEmptyEntries))
-                    set.Add(p);
-                if (set.Count > 0)
-                    dict[key] = set;
+                {
+                    if (p.StartsWith("+", StringComparison.Ordinal))
+                        map[p.Substring(1)] = true;
+                    else if (p.StartsWith("-", StringComparison.Ordinal))
+                        map[p.Substring(1)] = false;
+                    else
+                        map[p] = false; // Backward compatible with v1.2.5-pre7 format
+                }
+                if (map.Count > 0)
+                    dict[avatarKey] = map;
             }
             return dict;
         }
 
-        private static HashSet<string> LoadHiddenClothingSet(string avatarFileName)
+        private static Dictionary<string, bool> LoadClothingOverrides(string avatarFileName)
         {
-            var all = ParseAllHiddenClothing();
-            return all.TryGetValue(avatarFileName, out var set)
-                ? set
-                : new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            var all = ParseAllClothingOverrides();
+            return all.TryGetValue(avatarFileName, out var map)
+                ? map
+                : new Dictionary<string, bool>(StringComparer.OrdinalIgnoreCase);
         }
 
-        private static void SaveHiddenClothingSet(string avatarFileName, HashSet<string> set)
+        private static void SaveClothingOverrides(string avatarFileName, Dictionary<string, bool> map)
         {
             var cfg = PluginConfig.Instance;
             if (cfg == null || string.IsNullOrEmpty(avatarFileName)) return;
 
-            var all = ParseAllHiddenClothing();
-            if (set == null || set.Count == 0)
+            var all = ParseAllClothingOverrides();
+            if (map == null || map.Count == 0)
                 all.Remove(avatarFileName);
             else
-                all[avatarFileName] = set;
+                all[avatarFileName] = map;
 
             var parts = new List<string>();
             foreach (var kv in all)
             {
                 if (kv.Value.Count > 0)
-                    parts.Add(kv.Key + "::" + string.Join(";;", kv.Value));
+                {
+                    var items = new List<string>();
+                    foreach (var ov in kv.Value)
+                        items.Add((ov.Value ? "+" : "-") + ov.Key);
+                    parts.Add(kv.Key + "::" + string.Join(";;", items));
+                }
             }
             cfg.HiddenClothingByAvatar = string.Join("||", parts);
             cfg.Changed();

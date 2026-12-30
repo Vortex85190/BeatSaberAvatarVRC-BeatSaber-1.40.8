@@ -251,7 +251,9 @@ namespace VRC2BeatSaber.UI
                     string p = paths[i];
                     _clothingPaths.Add(p);
                     bool vis = ik.IsClothingVisible(p);
-                    string shortName = p.Contains("/") ? p.Substring(p.LastIndexOf('/') + 1) : p;
+                    string shortName = p.StartsWith("VRC:", StringComparison.Ordinal)
+                        ? p.Substring(4)
+                        : (p.Contains("/") ? p.Substring(p.LastIndexOf('/') + 1) : p);
                     list.Add(FormatClothingChoice(shortName, vis, i));
                 }
             }

@@ -42,8 +42,17 @@ namespace VRC2BeatSaber
 
         public List<VrcBsPhysBoneData> physBones = new List<VrcBsPhysBoneData>();
         public List<VrcBsColliderData> colliders = new List<VrcBsColliderData>();
+        public List<VrcBsClothingToggleData> clothingToggles = new List<VrcBsClothingToggleData>();
 
         public VrcBsOptimizationStats stats = new VrcBsOptimizationStats();
+    }
+
+    [Serializable]
+    public class VrcBsClothingToggleData
+    {
+        public string name = "";
+        public List<string> targetPaths = new List<string>();
+        public bool defaultOn = true;
     }
 
     [Serializable]
