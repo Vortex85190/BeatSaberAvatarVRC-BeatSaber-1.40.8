@@ -74,14 +74,15 @@ namespace VRC2BeatSaber.Audio
         /// </summary>
         public static float EvaluateVoiceLevel(float rms, float threshold, float sensitivity)
         {
-            float thr = Mathf.Clamp(threshold, 0.0005f, 0.15f);
-            float sens = Mathf.Clamp(sensitivity, 0.5f, 25.0f);
+            float thr = Mathf.Clamp(threshold, 0.0002f, 0.15f);
+            float sens = Mathf.Clamp(sensitivity, 0.5f, 40.0f);
             if (rms <= thr) return 0f;
 
-            // Soft-knee saturation: preserves natural syllable dips and peaks instead of hard clipping at 1.0
-            float drive = (rms - thr) * sens * 8.5f;
-            float compressed = (float)Math.Tanh(drive);
-            return Mathf.Clamp01(compressed);
+            // High-headroom perceptual boost (pow 0.68) + soft-knee tanh:
+            // very responsive even on quiet/distant mics while still articulating syllables naturally.
+            float linear = (rms - thr) * sens * 22.0f;
+            float boosted = Mathf.Pow(Mathf.Max(0f, linear), 0.68f);
+            return Mathf.Clamp01((float)Math.Tanh(boosted * 1.15f));
         }
 
         public void Initialize(VrcBsAvatarManifest manifest)
