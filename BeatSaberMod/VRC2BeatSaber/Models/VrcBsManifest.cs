@@ -11,7 +11,7 @@ namespace VRC2BeatSaber.Models
         public string avatarName = "Avatar";
         public string author = "";
         public string exporterVersion = "1.0.0";
-        public string targetBeatSaberVersion = "1.40.8";
+        public string targetBeatSaberVersion = "Universal";
         public string unityVersion = "";
         public string prefabAssetName = "AvatarRoot";
 

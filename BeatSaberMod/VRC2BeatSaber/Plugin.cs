@@ -44,7 +44,7 @@ namespace VRC2BeatSaber
                 container.BindInterfacesAndSelfTo<PlayerAvatarBinder>().AsSingle();
             });
 
-            Log.Info("VRC2BeatSaber 1.2.4 initialisé (Beat Saber 1.40.8 / PhysBones, LipSync Micro, Calibration T-Pose, Camera2 Avatar Layer, Pont CustomAvatars).");
+            Log.Info("VRC2BeatSaber 1.2.5 initialisé (Multi-versions Beat Saber / PhysBones, LipSync VRChat, Hand Tracking Capacitif, Vêtements, Calibration T-Pose & FBT, Camera2).");
         }
 
         [OnEnable]

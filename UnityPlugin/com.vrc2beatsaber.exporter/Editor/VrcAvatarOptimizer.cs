@@ -199,7 +199,7 @@ namespace VRC2BeatSaber.Editor
                     author = (settings.author ?? "").Trim(),
                     unityVersion = Application.unityVersion,
                     prefabAssetName = "AvatarRoot",
-                    targetBeatSaberVersion = "1.40.8"
+                    targetBeatSaberVersion = "Universal"
                 };
 
                 // Original triangle count

@@ -91,7 +91,7 @@ namespace VRC2BeatSaber.Editor
         {
             EditorGUILayout.BeginVertical(EditorStyles.helpBox);
             var titleStyle = new GUIStyle(EditorStyles.boldLabel) { fontSize = 14 };
-            EditorGUILayout.LabelField("VRC → Beat Saber 1.40.8 Optimizer (Furry & PhysBones)", titleStyle);
+            EditorGUILayout.LabelField("VRC → Beat Saber Optimizer (Furry & PhysBones)", titleStyle);
             EditorGUILayout.LabelField(
                 "Convertit automatiquement les shaders VRChat (Poiyomi/lilToon/Standard) vers VRCBS/BeatSaberToon et exporte tous les PhysBones du corps en bundle .vrcbs.",
                 EditorStyles.wordWrappedMiniLabel);
@@ -232,7 +232,7 @@ namespace VRC2BeatSaber.Editor
         private void DrawExportTab()
         {
             EditorGUILayout.BeginVertical(EditorStyles.helpBox);
-            EditorGUILayout.LabelField("Paramètres d'export Beat Saber 1.40.8", EditorStyles.boldLabel);
+            EditorGUILayout.LabelField("Paramètres d'export Beat Saber", EditorStyles.boldLabel);
             _settings.avatarName = EditorGUILayout.TextField("Nom de l'avatar", _settings.avatarName);
             _settings.author = EditorGUILayout.TextField("Auteur", _settings.author);
             _settings.fileName = EditorGUILayout.TextField("Nom du fichier (.vrcbs)", _settings.fileName);
@@ -241,7 +241,7 @@ namespace VRC2BeatSaber.Editor
             _settings.outputFolder = EditorGUILayout.TextField("Dossier VrcAvatars", _settings.outputFolder);
             if (GUILayout.Button("Parcourir...", GUILayout.Width(90)))
             {
-                string picked = EditorUtility.OpenFolderPanel("Choisir le dossier VrcAvatars de Beat Saber 1.40.8", _settings.outputFolder, "");
+                string picked = EditorUtility.OpenFolderPanel("Choisir le dossier VrcAvatars de Beat Saber", _settings.outputFolder, "");
                 if (!string.IsNullOrEmpty(picked))
                     _settings.outputFolder = picked;
             }
