@@ -179,23 +179,22 @@
       </scrollable-settings-container>
     </tab>
 
-    <!-- ONGLET 6 : VÊTEMENTS / TENUE -->
+    <!-- ONGLET 6 : VÊTEMENTS / TENUE (Mur direct de toggles ON/OFF) -->
     <tab tags="vrc-tabs" tab-name="Vêtements">
       <scrollable-settings-container anchor-min-x="0" anchor-max-x="1" anchor-min-y="0" anchor-max-y="1">
         <horizontal bg="round-rect-panel" pad="2" pref-height="9" min-height="9">
           <text text="~ClothingSummary" font-size="3.0" align="Center" color="#93C5FD" word-wrapping="false" overflow-mode="Ellipsis" />
         </horizontal>
 
-        <dropdown-list-setting id="clothing-dropdown" text="Élément / Vêtement" value="SelectedClothingItem" choices="ClothingItemChoices" apply-on-change="true" />
-        <toggle-setting text="Afficher cet élément" value="SelectedClothingVisible" apply-on-change="true" />
-
         <horizontal spacing="3" pad-top="2" pad-bottom="2" pref-height="11" min-height="11">
           <button text="Tout afficher" on-click="ShowAllClothing" pref-width="44" pref-height="9" />
           <button text="Actualiser" on-click="RefreshClothingList" pref-width="36" pref-height="9" />
         </horizontal>
 
-        <horizontal bg="round-rect-panel" pad="2" pref-height="12" min-height="12">
-          <text text="Les choix sont sauvegardés automatiquement pour chaque avatar." font-size="2.7" align="Center" color="#86EFAC" word-wrapping="true" overflow-mode="Ellipsis" />
+        <vertical id="clothing-toggles-container" spacing="1" child-expand-width="true" child-control-height="true" />
+
+        <horizontal bg="round-rect-panel" pad="2" pref-height="10" min-height="10">
+          <text text="Sauvegarde automatique par avatar." font-size="2.6" align="Center" color="#86EFAC" word-wrapping="true" overflow-mode="Ellipsis" />
         </horizontal>
       </scrollable-settings-container>
     </tab>

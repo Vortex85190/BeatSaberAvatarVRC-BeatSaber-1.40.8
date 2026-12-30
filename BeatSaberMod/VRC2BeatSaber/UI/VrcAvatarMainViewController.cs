@@ -1,6 +1,10 @@
 using System;
 using System.Collections.Generic;
+using System.ComponentModel;
 using System.Linq;
+using System.Reflection;
+using System.Text;
+using BeatSaberMarkupLanguage;
 using BeatSaberMarkupLanguage.Attributes;
 using BeatSaberMarkupLanguage.Components.Settings;
 using BeatSaberMarkupLanguage.ViewControllers;
@@ -29,11 +33,35 @@ namespace VRC2BeatSaber.UI
         [UIComponent("mic-dropdown")]
         private DropDownListSetting _micDropdown;
 
-        [UIComponent("clothing-dropdown")]
-        private DropDownListSetting _clothingDropdown;
+        [UIObject("clothing-toggles-container")]
+        private GameObject _clothingTogglesContainer = null;
 
         private readonly List<string> _clothingPaths = new List<string>();
-        private string _selectedClothingPath = "";
+        private readonly List<ClothingToggleRowHost> _clothingRowHosts = new List<ClothingToggleRowHost>();
+
+        private sealed class ClothingToggleRowHost : INotifyPropertyChanged
+        {
+            private readonly Func<bool> _getter;
+            private readonly Action<bool> _setter;
+            public event PropertyChangedEventHandler PropertyChanged;
+
+            public ClothingToggleRowHost(Func<bool> getter, Action<bool> setter)
+            {
+                _getter = getter;
+                _setter = setter;
+            }
+
+            [UIValue("Val")]
+            public bool Val
+            {
+                get => _getter();
+                set
+                {
+                    _setter(value);
+                    PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(Val)));
+                }
+            }
+        }
 
         // Direct row GameObjects in Tab 4 for Tail & Wings (auto-hidden when disabled / absent on avatar!)
         [UIObject("tail-floor-row")] private GameObject _tailFloorRow = null;
@@ -86,9 +114,6 @@ namespace VRC2BeatSaber.UI
         [UIValue("MicrophoneChoices")]
         public List<object> MicrophoneChoices { get; private set; } = new List<object> { DefaultMicChoice };
 
-        [UIValue("ClothingItemChoices")]
-        public List<object> ClothingItemChoices { get; private set; } = new List<object> { NoneChoice };
-
         public void Setup(AvatarManager manager)
         {
             _manager = manager;
@@ -115,6 +140,7 @@ namespace VRC2BeatSaber.UI
         {
             ModLocalization.LocalizeHierarchy(transform);
             UpdateTailAndWingSectionVisibility();
+            RebuildClothingChoices();
         }
 
         protected override void DidDeactivate(bool removedFromHierarchy, bool screenSystemDisabling)
@@ -241,62 +267,110 @@ namespace VRC2BeatSaber.UI
         private void RebuildClothingChoices()
         {
             _clothingPaths.Clear();
-            var list = new List<object>();
-            var ik = _manager?.CurrentAvatar?.IKController;
+            _clothingRowHosts.Clear();
+
+            var cur = _manager?.CurrentAvatar;
+            var ik = cur?.IKController;
             if (ik != null)
             {
                 var paths = ik.GetClothingRendererPaths();
                 for (int i = 0; i < paths.Count; i++)
+                    _clothingPaths.Add(paths[i]);
+            }
+
+            if (_clothingTogglesContainer != null)
+            {
+                Transform containerTr = _clothingTogglesContainer.transform;
+                for (int i = containerTr.childCount - 1; i >= 0; i--)
                 {
-                    string p = paths[i];
-                    _clothingPaths.Add(p);
-                    bool vis = ik.IsClothingVisible(p);
-                    string shortName = p.StartsWith("VRC:", StringComparison.Ordinal)
-                        ? p.Substring(4)
-                        : (p.Contains("/") ? p.Substring(p.LastIndexOf('/') + 1) : p);
-                    list.Add(FormatClothingChoice(shortName, vis, i));
+                    Destroy(containerTr.GetChild(i).gameObject);
                 }
+
+                if (_clothingPaths.Count == 0 || ik == null)
+                {
+                    string emptyBsml = "<horizontal pad='2' pref-height='9' min-height='9'><text text='Aucun vêtement / toggle détecté sur cet avatar.' font-size='2.9' align='Center' color='#FDE68A' word-wrapping='true' /></horizontal>";
+                    ParseBsmlSafe(emptyBsml, _clothingTogglesContainer, this);
+                }
+                else
+                {
+                    string avatarFile = cur?.Entry?.FileName ?? "";
+                    for (int i = 0; i < _clothingPaths.Count; i++)
+                    {
+                        string key = _clothingPaths[i];
+                        string label = key.StartsWith("VRC:", StringComparison.Ordinal)
+                            ? key.Substring(4)
+                            : (key.Contains("/") ? key.Substring(key.LastIndexOf('/') + 1) : key);
+                        string safeLabel = EscapeXmlAttr(label);
+
+                        var rowHost = new ClothingToggleRowHost(
+                            () => ik != null && ik.IsClothingVisible(key),
+                            val =>
+                            {
+                                if (ik != null)
+                                {
+                                    ik.SetClothingVisible(key, val, avatarFile);
+                                    NotifyPropertyChanged(nameof(ClothingSummary));
+                                }
+                            });
+                        _clothingRowHosts.Add(rowHost);
+
+                        string rowBsml = $"<toggle-setting text='{safeLabel}' value='Val' apply-on-change='true' />";
+                        ParseBsmlSafe(rowBsml, _clothingTogglesContainer, rowHost);
+                    }
+                }
+
+                if (containerTr is RectTransform rt)
+                    LayoutRebuilder.ForceRebuildLayoutImmediate(rt);
+                if (containerTr.parent is RectTransform parentRt)
+                    LayoutRebuilder.ForceRebuildLayoutImmediate(parentRt);
             }
 
-            if (list.Count == 0)
-            {
-                list.Add(NoneChoice);
-                _selectedClothingPath = "";
-            }
-            else if (string.IsNullOrEmpty(_selectedClothingPath) || !_clothingPaths.Contains(_selectedClothingPath))
-            {
-                _selectedClothingPath = _clothingPaths[0];
-            }
-
-            ClothingItemChoices = list;
-            NotifyPropertyChanged(nameof(ClothingItemChoices));
-            if (_clothingDropdown != null)
-            {
-                VrcAvatarUI.SetDropdownValues(_clothingDropdown, ClothingItemChoices);
-                _clothingDropdown.UpdateChoices();
-                _clothingDropdown.Value = SelectedClothingItem;
-            }
-            NotifyPropertyChanged(nameof(SelectedClothingItem));
-            NotifyPropertyChanged(nameof(SelectedClothingVisible));
             NotifyPropertyChanged(nameof(ClothingSummary));
         }
 
-        private static string FormatClothingChoice(string shortName, bool visible, int index)
+        private static void ParseBsmlSafe(string bsml, GameObject parent, object host)
         {
-            string state = visible ? "ON" : "OFF";
-            return $"{index + 1}. {shortName} [{state}]";
+            if (parent == null || string.IsNullOrEmpty(bsml)) return;
+            try
+            {
+                var parserType = typeof(BSMLParser);
+                var prop = parserType.GetProperty("Instance", BindingFlags.Public | BindingFlags.Static)
+                           ?? parserType.GetProperty("instance", BindingFlags.Public | BindingFlags.Static);
+                object parser = prop?.GetValue(null, null);
+                if (parser == null) return;
+
+                var parseMethod = parserType.GetMethod(
+                    "Parse",
+                    BindingFlags.Public | BindingFlags.Instance,
+                    null,
+                    new[] { typeof(string), typeof(GameObject), typeof(object) },
+                    null);
+                parseMethod?.Invoke(parser, new object[] { bsml, parent, host });
+            }
+            catch (Exception ex)
+            {
+                Plugin.Log?.Warn($"Clothing UI BSML parse error: {ex.Message}");
+            }
         }
 
-        private int FindClothingIndexByChoice(string choice)
+        private static string EscapeXmlAttr(string s)
         {
-            if (string.IsNullOrEmpty(choice) || choice == NoneChoice) return -1;
-            int dot = choice.IndexOf('.');
-            if (dot > 0 && int.TryParse(choice.Substring(0, dot), out int oneBased))
+            if (string.IsNullOrEmpty(s)) return "";
+            var sb = new StringBuilder(s.Length);
+            for (int i = 0; i < s.Length; i++)
             {
-                int idx = oneBased - 1;
-                if (idx >= 0 && idx < _clothingPaths.Count) return idx;
+                char c = s[i];
+                switch (c)
+                {
+                    case '&': sb.Append("&amp;"); break;
+                    case '<': sb.Append("&lt;"); break;
+                    case '>': sb.Append("&gt;"); break;
+                    case '"': sb.Append("&quot;"); break;
+                    case '\'': sb.Append("&apos;"); break;
+                    default: sb.Append(c); break;
+                }
             }
-            return -1;
+            return sb.ToString();
         }
 
         private void RefreshAllBindings()
@@ -363,8 +437,6 @@ namespace VRC2BeatSaber.UI
             NotifyPropertyChanged(nameof(ShowMenuMirrorPreview));
             NotifyPropertyChanged(nameof(LipSyncStatus));
             NotifyPropertyChanged(nameof(ClothingSummary));
-            NotifyPropertyChanged(nameof(SelectedClothingItem));
-            NotifyPropertyChanged(nameof(SelectedClothingVisible));
         }
 
         // --- Actions ---
@@ -616,49 +688,10 @@ namespace VRC2BeatSaber.UI
             {
                 var ik = _manager?.CurrentAvatar?.IKController;
                 if (ik == null) return ModLocalization.T("no_avatar");
-                return $"{_clothingPaths.Count} éléments  |  {ik.HiddenClothingCount} masqués";
-            }
-        }
-
-        [UIValue("SelectedClothingItem")]
-        public string SelectedClothingItem
-        {
-            get
-            {
-                if (_clothingPaths.Count == 0 || string.IsNullOrEmpty(_selectedClothingPath))
-                    return NoneChoice;
-                int idx = _clothingPaths.IndexOf(_selectedClothingPath);
-                if (idx < 0) idx = 0;
-                if (idx < ClothingItemChoices.Count)
-                    return ClothingItemChoices[idx] as string ?? NoneChoice;
-                return NoneChoice;
-            }
-            set
-            {
-                int idx = FindClothingIndexByChoice(value);
-                if (idx >= 0 && idx < _clothingPaths.Count)
-                {
-                    _selectedClothingPath = _clothingPaths[idx];
-                    NotifyPropertyChanged(nameof(SelectedClothingVisible));
-                }
-            }
-        }
-
-        [UIValue("SelectedClothingVisible")]
-        public bool SelectedClothingVisible
-        {
-            get
-            {
-                var ik = _manager?.CurrentAvatar?.IKController;
-                if (ik == null || string.IsNullOrEmpty(_selectedClothingPath)) return true;
-                return ik.IsClothingVisible(_selectedClothingPath);
-            }
-            set
-            {
-                var cur = _manager?.CurrentAvatar;
-                if (cur?.IKController == null || string.IsNullOrEmpty(_selectedClothingPath)) return;
-                cur.IKController.SetClothingVisible(_selectedClothingPath, value, cur.Entry?.FileName ?? "");
-                RebuildClothingChoices();
+                int total = _clothingPaths.Count;
+                int hidden = ik.HiddenClothingCount;
+                int active = Mathf.Max(0, total - hidden);
+                return $"{total} vêtements  |  {active} ON  /  {hidden} OFF";
             }
         }
 
