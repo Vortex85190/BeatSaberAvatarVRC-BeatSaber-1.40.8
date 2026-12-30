@@ -163,6 +163,7 @@ namespace VRC2BeatSaber.Avatar
                     }
                     cfg.Changed();
                 }
+                CurrentAvatar.IKController?.ApplySavedClothingState(entry.FileName);
                 ApplyActiveBinding();
                 _customAvatarsBridge?.OnVrcAvatarStateChanged(PluginConfig.Instance == null || PluginConfig.Instance.Enabled);
             }

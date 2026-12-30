@@ -49,6 +49,8 @@ namespace VRC2BeatSaber.Configuration
         public virtual bool AlignPalmToSaber { get; set; } = true;
         public virtual bool CloseHandsOnSabers { get; set; } = true;
         public virtual float FingerGripStrength { get; set; } = 0.90f;
+        public virtual bool EnableCapacitiveFingerTracking { get; set; } = true;
+        public virtual bool CapacitiveInGameplay { get; set; } = false;
         public virtual bool EnableDynamicArmStretch { get; set; } = true;
         public virtual bool EnableWalkAnimation { get; set; } = true;
         public virtual bool EnableFullBodyTracking { get; set; } = true;
@@ -98,6 +100,9 @@ namespace VRC2BeatSaber.Configuration
         public virtual float AvatarBrightness { get; set; } = 1.0f;
         public virtual float AvatarBloom { get; set; } = 0.0f;
         public virtual bool EnableEyeBlink { get; set; } = true;
+
+        // Per-avatar hidden clothing/accessory renderers (format: "avatarFile::path1;;path2||avatarFile2::path3")
+        public virtual string HiddenClothingByAvatar { get; set; } = "";
 
         public virtual void Changed() { }
     }

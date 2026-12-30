@@ -72,16 +72,30 @@ namespace VRC2BeatSaber.IK
         private ArmScaleRig _rightArmRig;
 
         // Finger grip curl data (rig-agnostic local curl axes, 0 GC per frame!)
+        private enum FingerGroup : byte
+        {
+            Thumb = 0,
+            Index = 1,
+            Middle = 2,
+            Ring = 3,
+            Little = 4
+        }
+
         private struct FingerBoneData
         {
             public Transform bone;
             public Quaternion restLocalRot;
             public Vector3 curlAxisLocal;
             public float maxCurlDegrees;
+            public FingerGroup group;
         }
 
         private readonly List<FingerBoneData> _leftFingers = new List<FingerBoneData>();
         private readonly List<FingerBoneData> _rightFingers = new List<FingerBoneData>();
+        private static readonly InputFeatureUsage<bool> TriggerTouchUsage = new InputFeatureUsage<bool>("TriggerTouch");
+        private float _capLThumb, _capLIndex, _capLGrip;
+        private float _capRThumb, _capRIndex, _capRGrip;
+        private readonly HashSet<Renderer> _hiddenClothingRenderers = new HashSet<Renderer>();
         private float _avatarEyeHeight = 1.55f;
         private float _avatarArmSpan = 1.55f;
         private float _avatarHipHeight = 0.90f;
@@ -1528,7 +1542,7 @@ namespace VRC2BeatSaber.IK
             if (_rightHand != null)
                 _rightHand.rotation = desiredRightHandRot;
 
-            // 7b. Close fingers naturally around the Beat Saber saber handles (or relaxed curl in FPFC)
+            // 7b. Close fingers naturally around the Beat Saber saber handles, OR VRChat-style capacitive touch curls!
             float gripAmount;
             if (!handsTracked)
             {
@@ -1542,8 +1556,30 @@ namespace VRC2BeatSaber.IK
             {
                 gripAmount = 0f;
             }
-            ApplyFingerGrip(_leftFingers, gripAmount);
-            ApplyFingerGrip(_rightFingers, gripAmount);
+
+            bool useCapacitive = handsTracked && (cfg == null || cfg.EnableCapacitiveFingerTracking) &&
+                                 (inMenu || (cfg != null && cfg.CapacitiveInGameplay));
+            if (useCapacitive)
+            {
+                XRNode leftNode = (cfg != null && cfg.SwapHandControllers) ? XRNode.RightHand : XRNode.LeftHand;
+                XRNode rightNode = (cfg != null && cfg.SwapHandControllers) ? XRNode.LeftHand : XRNode.RightHand;
+                float capDt = Mathf.Clamp(Time.deltaTime, 0.001f, 0.05f);
+
+                if (SampleCapacitiveHand(leftNode, capDt, ref _capLThumb, ref _capLIndex, ref _capLGrip))
+                    ApplyFingerGripCapacitive(_leftFingers, _capLThumb, _capLIndex, _capLGrip);
+                else
+                    ApplyFingerGrip(_leftFingers, gripAmount);
+
+                if (SampleCapacitiveHand(rightNode, capDt, ref _capRThumb, ref _capRIndex, ref _capRGrip))
+                    ApplyFingerGripCapacitive(_rightFingers, _capRThumb, _capRIndex, _capRGrip);
+                else
+                    ApplyFingerGrip(_rightFingers, gripAmount);
+            }
+            else
+            {
+                ApplyFingerGrip(_leftFingers, gripAmount);
+                ApplyFingerGrip(_rightFingers, gripAmount);
+            }
 
             // 8. Grounded legs: Full-Body Trackers (when active) OR 0-GC alternating walk/stepping animation!
             bool fbtLeftFoot = useFbt && fbtPose.HasLeftFoot;
@@ -1917,7 +1953,7 @@ namespace VRC2BeatSaber.IK
                 + palmNormal * (0.032f * rootScale);
             palmCenterLocal = hand.InverseTransformPoint(palmCenterWorld);
 
-            void AddFingerChain(Transform rootBone, float proxDeg, float interDeg, float distDeg, Vector3 curlAxisWorld)
+            void AddFingerChain(Transform rootBone, float proxDeg, float interDeg, float distDeg, Vector3 curlAxisWorld, FingerGroup group)
             {
                 if (rootBone == null || curlAxisWorld.sqrMagnitude < 0.0001f) return;
                 float[] angles = { proxDeg, interDeg, distDeg };
@@ -1932,7 +1968,8 @@ namespace VRC2BeatSaber.IK
                             bone = cur,
                             restLocalRot = cur.localRotation,
                             curlAxisLocal = axisLocal.normalized,
-                            maxCurlDegrees = angles[depth]
+                            maxCurlDegrees = angles[depth],
+                            group = group
                         });
                     }
                     cur = cur.childCount > 0 ? cur.GetChild(0) : null;
@@ -1940,10 +1977,10 @@ namespace VRC2BeatSaber.IK
             }
 
             // 4 main fingers wrap tightly around the cylindrical saber handle (matches Media 2 & Media 3!)
-            AddFingerChain(indexRoot,  78f, 92f, 64f, mainCurlAxisWorld);
-            AddFingerChain(middleRoot, 84f, 96f, 68f, mainCurlAxisWorld);
-            AddFingerChain(ringRoot,   88f, 98f, 70f, mainCurlAxisWorld);
-            AddFingerChain(littleRoot, 92f, 100f, 72f, mainCurlAxisWorld);
+            AddFingerChain(indexRoot,  78f, 92f, 64f, mainCurlAxisWorld, FingerGroup.Index);
+            AddFingerChain(middleRoot, 84f, 96f, 68f, mainCurlAxisWorld, FingerGroup.Middle);
+            AddFingerChain(ringRoot,   88f, 98f, 70f, mainCurlAxisWorld, FingerGroup.Ring);
+            AddFingerChain(littleRoot, 92f, 100f, 72f, mainCurlAxisWorld, FingerGroup.Little);
 
             // Thumb curls inward toward palm & slightly across the index finger
             if (thumbRoot != null)
@@ -1954,7 +1991,61 @@ namespace VRC2BeatSaber.IK
                 Vector3 thumbBendTarget = (palmNormal * 0.75f - thumbSideUp * 0.65f).normalized;
                 Vector3 thumbAxisWorld = Vector3.Cross(thumbDir, thumbBendTarget).normalized;
                 if (thumbAxisWorld.sqrMagnitude < 0.0001f) thumbAxisWorld = mainCurlAxisWorld;
-                AddFingerChain(thumbRoot, 36f, 44f, 36f, thumbAxisWorld);
+                AddFingerChain(thumbRoot, 36f, 44f, 36f, thumbAxisWorld, FingerGroup.Thumb);
+            }
+        }
+
+        private static bool SampleCapacitiveHand(XRNode node, float dt, ref float thumb, ref float index, ref float grip)
+        {
+            InputDevice dev = InputDevices.GetDeviceAtXRNode(node);
+            if (!dev.isValid) return false;
+
+            float targetThumb = 0f;
+            bool btnPrimary = false, btnSecondary = false, btnAxis = false;
+            bool tchPrimary = false, tchSecondary = false, tchAxis = false;
+            dev.TryGetFeatureValue(CommonUsages.primaryButton, out btnPrimary);
+            dev.TryGetFeatureValue(CommonUsages.secondaryButton, out btnSecondary);
+            dev.TryGetFeatureValue(CommonUsages.primary2DAxisClick, out btnAxis);
+            dev.TryGetFeatureValue(CommonUsages.primaryTouch, out tchPrimary);
+            dev.TryGetFeatureValue(CommonUsages.secondaryTouch, out tchSecondary);
+            dev.TryGetFeatureValue(CommonUsages.primary2DAxisTouch, out tchAxis);
+            if (btnPrimary || btnSecondary || btnAxis) targetThumb = 1.0f;
+            else if (tchPrimary || tchSecondary || tchAxis) targetThumb = 0.55f;
+
+            float targetIndex = 0f;
+            float trigVal = 0f;
+            bool trigBtn = false, trigTouch = false;
+            dev.TryGetFeatureValue(CommonUsages.trigger, out trigVal);
+            dev.TryGetFeatureValue(CommonUsages.triggerButton, out trigBtn);
+            dev.TryGetFeatureValue(TriggerTouchUsage, out trigTouch);
+            targetIndex = Mathf.Clamp01(Mathf.Max(trigVal, trigBtn ? 1.0f : (trigTouch ? 0.30f : 0f)));
+
+            float targetGrip = 0f;
+            float gripVal = 0f;
+            bool gripBtn = false;
+            dev.TryGetFeatureValue(CommonUsages.grip, out gripVal);
+            dev.TryGetFeatureValue(CommonUsages.gripButton, out gripBtn);
+            targetGrip = Mathf.Clamp01(Mathf.Max(gripVal, gripBtn ? 1.0f : 0f));
+
+            float smooth = 1f - Mathf.Exp(-18f * dt);
+            thumb = Mathf.Lerp(thumb, targetThumb, smooth);
+            index = Mathf.Lerp(index, targetIndex, smooth);
+            grip = Mathf.Lerp(grip, targetGrip, smooth);
+            return true;
+        }
+
+        private static void ApplyFingerGripCapacitive(List<FingerBoneData> fingers, float thumbCurl, float indexCurl, float gripCurl)
+        {
+            for (int i = 0; i < fingers.Count; i++)
+            {
+                var f = fingers[i];
+                if (f.bone == null) continue;
+                float curl;
+                if (f.group == FingerGroup.Thumb) curl = thumbCurl;
+                else if (f.group == FingerGroup.Index) curl = indexCurl;
+                else curl = gripCurl;
+                float angle = f.maxCurlDegrees * curl;
+                f.bone.localRotation = f.restLocalRot * Quaternion.AngleAxis(angle, f.curlAxisLocal);
             }
         }
 
@@ -2429,8 +2520,11 @@ namespace VRC2BeatSaber.IK
             _renderersVisible = visible;
             for (int i = 0; i < _allRenderers.Count; i++)
             {
-                if (_allRenderers[i] != null && _allRenderers[i].enabled != visible)
-                    _allRenderers[i].enabled = visible;
+                var r = _allRenderers[i];
+                if (r == null) continue;
+                bool target = visible && !_hiddenClothingRenderers.Contains(r);
+                if (r.enabled != target)
+                    r.enabled = target;
             }
         }
 
@@ -2650,9 +2744,168 @@ namespace VRC2BeatSaber.IK
 
             for (int i = 0; i < _fpHiddenRenderers.Count; i++)
             {
-                if (_fpHiddenRenderers[i] != null)
-                    _fpHiddenRenderers[i].enabled = _fpHiddenRenderersSavedEnabled[i];
+                var r = _fpHiddenRenderers[i];
+                if (r != null && !_hiddenClothingRenderers.Contains(r))
+                    r.enabled = _fpHiddenRenderersSavedEnabled[i];
             }
+        }
+
+        // --- Clothing / Outfit Toggles (per-avatar persistence) ---
+
+        public List<string> GetClothingRendererPaths()
+        {
+            var result = new List<string>();
+            var renderers = GetComponentsInChildren<Renderer>(true);
+            for (int i = 0; i < renderers.Length; i++)
+            {
+                var r = renderers[i];
+                if (r == null) continue;
+                if (!(r is SkinnedMeshRenderer) && !(r is MeshRenderer)) continue;
+                string rel = GetRelativePath(transform, r.transform);
+                if (!string.IsNullOrEmpty(rel))
+                    result.Add(rel);
+            }
+            result.Sort(StringComparer.OrdinalIgnoreCase);
+            return result;
+        }
+
+        public bool IsClothingVisible(string relPath)
+        {
+            if (string.IsNullOrEmpty(relPath)) return true;
+            var tr = transform.Find(relPath);
+            if (tr == null) return true;
+            var r = tr.GetComponent<Renderer>();
+            if (r == null) return true;
+            return !_hiddenClothingRenderers.Contains(r) && r.enabled;
+        }
+
+        public void SetClothingVisible(string relPath, bool visible, string avatarFileName)
+        {
+            if (string.IsNullOrEmpty(relPath)) return;
+            var tr = transform.Find(relPath);
+            if (tr == null) return;
+            var r = tr.GetComponent<Renderer>();
+            if (r == null) return;
+
+            if (visible)
+            {
+                _hiddenClothingRenderers.Remove(r);
+                r.enabled = true;
+            }
+            else
+            {
+                _hiddenClothingRenderers.Add(r);
+                r.enabled = false;
+            }
+
+            if (!string.IsNullOrEmpty(avatarFileName))
+            {
+                var hidden = LoadHiddenClothingSet(avatarFileName);
+                if (visible) hidden.Remove(relPath);
+                else hidden.Add(relPath);
+                SaveHiddenClothingSet(avatarFileName, hidden);
+            }
+        }
+
+        public void ShowAllClothing(string avatarFileName)
+        {
+            foreach (var r in _hiddenClothingRenderers)
+            {
+                if (r != null) r.enabled = true;
+            }
+            _hiddenClothingRenderers.Clear();
+
+            if (!string.IsNullOrEmpty(avatarFileName))
+            {
+                SaveHiddenClothingSet(avatarFileName, new HashSet<string>(StringComparer.OrdinalIgnoreCase));
+            }
+        }
+
+        public void ApplySavedClothingState(string avatarFileName)
+        {
+            _hiddenClothingRenderers.Clear();
+            if (string.IsNullOrEmpty(avatarFileName)) return;
+
+            var hidden = LoadHiddenClothingSet(avatarFileName);
+            if (hidden.Count == 0) return;
+
+            foreach (var path in hidden)
+            {
+                var tr = transform.Find(path);
+                if (tr == null) continue;
+                var r = tr.GetComponent<Renderer>();
+                if (r == null) continue;
+                _hiddenClothingRenderers.Add(r);
+                r.enabled = false;
+            }
+        }
+
+        public int HiddenClothingCount => _hiddenClothingRenderers.Count;
+
+        private static string GetRelativePath(Transform root, Transform target)
+        {
+            if (target == null || root == null) return "";
+            if (target == root) return target.name;
+            var parts = new List<string>();
+            Transform cur = target;
+            while (cur != null && cur != root)
+            {
+                parts.Add(cur.name);
+                cur = cur.parent;
+            }
+            parts.Reverse();
+            return string.Join("/", parts);
+        }
+
+        private static Dictionary<string, HashSet<string>> ParseAllHiddenClothing()
+        {
+            var dict = new Dictionary<string, HashSet<string>>(StringComparer.OrdinalIgnoreCase);
+            string raw = PluginConfig.Instance?.HiddenClothingByAvatar ?? "";
+            if (string.IsNullOrEmpty(raw)) return dict;
+
+            string[] entries = raw.Split(new[] { "||" }, StringSplitOptions.RemoveEmptyEntries);
+            foreach (var entry in entries)
+            {
+                int sep = entry.IndexOf("::", StringComparison.Ordinal);
+                if (sep <= 0) continue;
+                string key = entry.Substring(0, sep);
+                string vals = entry.Substring(sep + 2);
+                var set = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                foreach (var p in vals.Split(new[] { ";;" }, StringSplitOptions.RemoveEmptyEntries))
+                    set.Add(p);
+                if (set.Count > 0)
+                    dict[key] = set;
+            }
+            return dict;
+        }
+
+        private static HashSet<string> LoadHiddenClothingSet(string avatarFileName)
+        {
+            var all = ParseAllHiddenClothing();
+            return all.TryGetValue(avatarFileName, out var set)
+                ? set
+                : new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        }
+
+        private static void SaveHiddenClothingSet(string avatarFileName, HashSet<string> set)
+        {
+            var cfg = PluginConfig.Instance;
+            if (cfg == null || string.IsNullOrEmpty(avatarFileName)) return;
+
+            var all = ParseAllHiddenClothing();
+            if (set == null || set.Count == 0)
+                all.Remove(avatarFileName);
+            else
+                all[avatarFileName] = set;
+
+            var parts = new List<string>();
+            foreach (var kv in all)
+            {
+                if (kv.Value.Count > 0)
+                    parts.Add(kv.Key + "::" + string.Join(";;", kv.Value));
+            }
+            cfg.HiddenClothingByAvatar = string.Join("||", parts);
+            cfg.Changed();
         }
     }
 }

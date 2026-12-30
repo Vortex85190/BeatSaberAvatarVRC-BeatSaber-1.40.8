@@ -61,6 +61,8 @@
         <toggle-setting text="Aligner paume sur sabre" value="AlignPalmToSaber" apply-on-change="true" />
         <toggle-setting text="Fermer mains sur sabres" value="CloseHandsOnSabers" apply-on-change="true" />
         <slider-setting text="Fermeture des doigts" value="FingerGripStrength" min="0" max="1.25" increment="0.05" apply-on-change="true" />
+        <toggle-setting text="Hand tracking capacitif (Menu)" value="EnableCapacitiveFingerTracking" apply-on-change="true" />
+        <toggle-setting text="Capacitif aussi en Gameplay" value="CapacitiveInGameplay" apply-on-change="true" />
         <slider-setting text="Mains Avant / Arrière (m)" value="HandForwardOffset" min="-0.15" max="0.15" increment="0.01" apply-on-change="true" />
         <slider-setting text="Mains Haut / Bas (m)" value="HandUpOffset" min="-0.15" max="0.15" increment="0.01" apply-on-change="true" />
         <slider-setting text="Mains Écartement (m)" value="HandSideOffset" min="-0.15" max="0.15" increment="0.01" apply-on-change="true" />
@@ -174,6 +176,27 @@
         <slider-setting text="Pieds Avant / Arrière (m)" value="FbtFootForwardOffset" min="-0.15" max="0.15" increment="0.01" apply-on-change="true" />
         <slider-setting text="Inclinaison Pieds (Pitch °)" value="FbtFootPitchOffset" min="-60" max="60" increment="2" apply-on-change="true" />
         <slider-setting text="Lissage Trackers" value="FbtSmoothing" min="0" max="0.90" increment="0.05" apply-on-change="true" />
+      </scrollable-settings-container>
+    </tab>
+
+    <!-- ONGLET 6 : VÊTEMENTS / TENUE -->
+    <tab tags="vrc-tabs" tab-name="Vêtements">
+      <scrollable-settings-container anchor-min-x="0" anchor-max-x="1" anchor-min-y="0" anchor-max-y="1">
+        <horizontal bg="round-rect-panel" pad="2" pref-height="9" min-height="9">
+          <text text="~ClothingSummary" font-size="3.0" align="Center" color="#93C5FD" word-wrapping="false" overflow-mode="Ellipsis" />
+        </horizontal>
+
+        <dropdown-list-setting id="clothing-dropdown" text="Élément / Vêtement" value="SelectedClothingItem" choices="ClothingItemChoices" apply-on-change="true" />
+        <toggle-setting text="Afficher cet élément" value="SelectedClothingVisible" apply-on-change="true" />
+
+        <horizontal spacing="3" pad-top="2" pad-bottom="2" pref-height="11" min-height="11">
+          <button text="Tout afficher" on-click="ShowAllClothing" pref-width="44" pref-height="9" />
+          <button text="Actualiser" on-click="RefreshClothingList" pref-width="36" pref-height="9" />
+        </horizontal>
+
+        <horizontal bg="round-rect-panel" pad="2" pref-height="12" min-height="12">
+          <text text="Les choix sont sauvegardés automatiquement pour chaque avatar." font-size="2.7" align="Center" color="#86EFAC" word-wrapping="true" overflow-mode="Ellipsis" />
+        </horizontal>
       </scrollable-settings-container>
     </tab>
 

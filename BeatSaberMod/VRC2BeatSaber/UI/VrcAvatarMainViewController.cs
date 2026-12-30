@@ -29,6 +29,12 @@ namespace VRC2BeatSaber.UI
         [UIComponent("mic-dropdown")]
         private DropDownListSetting _micDropdown;
 
+        [UIComponent("clothing-dropdown")]
+        private DropDownListSetting _clothingDropdown;
+
+        private readonly List<string> _clothingPaths = new List<string>();
+        private string _selectedClothingPath = "";
+
         // Direct row GameObjects in Tab 4 for Tail & Wings (auto-hidden when disabled / absent on avatar!)
         [UIObject("tail-floor-row")] private GameObject _tailFloorRow = null;
         [UIObject("tail-header-row")] private GameObject _tailHeaderRow = null;
@@ -80,6 +86,9 @@ namespace VRC2BeatSaber.UI
         [UIValue("MicrophoneChoices")]
         public List<object> MicrophoneChoices { get; private set; } = new List<object> { DefaultMicChoice };
 
+        [UIValue("ClothingItemChoices")]
+        public List<object> ClothingItemChoices { get; private set; } = new List<object> { NoneChoice };
+
         public void Setup(AvatarManager manager)
         {
             _manager = manager;
@@ -95,6 +104,7 @@ namespace VRC2BeatSaber.UI
             }
             RebuildAvatarChoices();
             RebuildMicrophones();
+            RebuildClothingChoices();
             ModLocalization.LocalizeHierarchy(transform);
             RefreshAllBindings();
             UpdateTailAndWingSectionVisibility();
@@ -135,6 +145,7 @@ namespace VRC2BeatSaber.UI
         private void HandleAvatarChanged()
         {
             RebuildAvatarChoices();
+            RebuildClothingChoices();
             RefreshAllBindings();
             UpdateTailAndWingSectionVisibility();
         }
@@ -227,6 +238,65 @@ namespace VRC2BeatSaber.UI
             }
         }
 
+        private void RebuildClothingChoices()
+        {
+            _clothingPaths.Clear();
+            var list = new List<object>();
+            var ik = _manager?.CurrentAvatar?.IKController;
+            if (ik != null)
+            {
+                var paths = ik.GetClothingRendererPaths();
+                for (int i = 0; i < paths.Count; i++)
+                {
+                    string p = paths[i];
+                    _clothingPaths.Add(p);
+                    bool vis = ik.IsClothingVisible(p);
+                    string shortName = p.Contains("/") ? p.Substring(p.LastIndexOf('/') + 1) : p;
+                    list.Add(FormatClothingChoice(shortName, vis, i));
+                }
+            }
+
+            if (list.Count == 0)
+            {
+                list.Add(NoneChoice);
+                _selectedClothingPath = "";
+            }
+            else if (string.IsNullOrEmpty(_selectedClothingPath) || !_clothingPaths.Contains(_selectedClothingPath))
+            {
+                _selectedClothingPath = _clothingPaths[0];
+            }
+
+            ClothingItemChoices = list;
+            NotifyPropertyChanged(nameof(ClothingItemChoices));
+            if (_clothingDropdown != null)
+            {
+                VrcAvatarUI.SetDropdownValues(_clothingDropdown, ClothingItemChoices);
+                _clothingDropdown.UpdateChoices();
+                _clothingDropdown.Value = SelectedClothingItem;
+            }
+            NotifyPropertyChanged(nameof(SelectedClothingItem));
+            NotifyPropertyChanged(nameof(SelectedClothingVisible));
+            NotifyPropertyChanged(nameof(ClothingSummary));
+        }
+
+        private static string FormatClothingChoice(string shortName, bool visible, int index)
+        {
+            string state = visible ? "ON" : "OFF";
+            return $"{index + 1}. {shortName} [{state}]";
+        }
+
+        private int FindClothingIndexByChoice(string choice)
+        {
+            if (string.IsNullOrEmpty(choice) || choice == NoneChoice) return -1;
+            int dot = choice.IndexOf('.');
+            if (dot > 0 && int.TryParse(choice.Substring(0, dot), out int oneBased))
+            {
+                int idx = oneBased - 1;
+                if (idx >= 0 && idx < _clothingPaths.Count) return idx;
+            }
+            return -1;
+        }
+
         private void RefreshAllBindings()
         {
             NotifyPropertyChanged(nameof(Enabled));
@@ -252,6 +322,8 @@ namespace VRC2BeatSaber.UI
             NotifyPropertyChanged(nameof(AlignPalmToSaber));
             NotifyPropertyChanged(nameof(CloseHandsOnSabers));
             NotifyPropertyChanged(nameof(FingerGripStrength));
+            NotifyPropertyChanged(nameof(EnableCapacitiveFingerTracking));
+            NotifyPropertyChanged(nameof(CapacitiveInGameplay));
             NotifyPropertyChanged(nameof(EnableDynamicArmStretch));
             NotifyPropertyChanged(nameof(EnableWalkAnimation));
             NotifyPropertyChanged(nameof(EnableFullBodyTracking));
@@ -288,6 +360,9 @@ namespace VRC2BeatSaber.UI
             NotifyPropertyChanged(nameof(CalibrationFeedback));
             NotifyPropertyChanged(nameof(ShowMenuMirrorPreview));
             NotifyPropertyChanged(nameof(LipSyncStatus));
+            NotifyPropertyChanged(nameof(ClothingSummary));
+            NotifyPropertyChanged(nameof(SelectedClothingItem));
+            NotifyPropertyChanged(nameof(SelectedClothingVisible));
         }
 
         // --- Actions ---
@@ -409,6 +484,23 @@ namespace VRC2BeatSaber.UI
             NotifyPropertyChanged(nameof(LipSyncStatus));
         }
 
+        [UIAction("ShowAllClothing")]
+        public void ShowAllClothing()
+        {
+            var cur = _manager?.CurrentAvatar;
+            if (cur?.IKController != null)
+            {
+                cur.IKController.ShowAllClothing(cur.Entry?.FileName ?? "");
+            }
+            RebuildClothingChoices();
+        }
+
+        [UIAction("RefreshClothingList")]
+        public void RefreshClothingList()
+        {
+            RebuildClothingChoices();
+        }
+
         // --- Live Readouts ---
         [UIValue("HeaderStatus")]
         public string HeaderStatus
@@ -511,7 +603,60 @@ namespace VRC2BeatSaber.UI
                 if (ls == null) return ModLocalization.T("no_avatar");
                 if (!PluginConfig.Instance.EnableLipSync) return "LipSync OFF";
                 int bars = Mathf.RoundToInt(Mathf.Clamp01(ls.CurrentVoiceLevel) * 10f);
-                return $"Mic: {ls.ActiveMicrophoneName}  [{new string('|', bars)}{new string('.', 10 - bars)}]";
+                return $"{ls.ActiveMicrophoneName} [{new string('|', bars)}{new string('.', 10 - bars)}] {ls.CurrentVisemeLabel}";
+            }
+        }
+
+        [UIValue("ClothingSummary")]
+        public string ClothingSummary
+        {
+            get
+            {
+                var ik = _manager?.CurrentAvatar?.IKController;
+                if (ik == null) return ModLocalization.T("no_avatar");
+                return $"{_clothingPaths.Count} éléments  |  {ik.HiddenClothingCount} masqués";
+            }
+        }
+
+        [UIValue("SelectedClothingItem")]
+        public string SelectedClothingItem
+        {
+            get
+            {
+                if (_clothingPaths.Count == 0 || string.IsNullOrEmpty(_selectedClothingPath))
+                    return NoneChoice;
+                int idx = _clothingPaths.IndexOf(_selectedClothingPath);
+                if (idx < 0) idx = 0;
+                if (idx < ClothingItemChoices.Count)
+                    return ClothingItemChoices[idx] as string ?? NoneChoice;
+                return NoneChoice;
+            }
+            set
+            {
+                int idx = FindClothingIndexByChoice(value);
+                if (idx >= 0 && idx < _clothingPaths.Count)
+                {
+                    _selectedClothingPath = _clothingPaths[idx];
+                    NotifyPropertyChanged(nameof(SelectedClothingVisible));
+                }
+            }
+        }
+
+        [UIValue("SelectedClothingVisible")]
+        public bool SelectedClothingVisible
+        {
+            get
+            {
+                var ik = _manager?.CurrentAvatar?.IKController;
+                if (ik == null || string.IsNullOrEmpty(_selectedClothingPath)) return true;
+                return ik.IsClothingVisible(_selectedClothingPath);
+            }
+            set
+            {
+                var cur = _manager?.CurrentAvatar;
+                if (cur?.IKController == null || string.IsNullOrEmpty(_selectedClothingPath)) return;
+                cur.IKController.SetClothingVisible(_selectedClothingPath, value, cur.Entry?.FileName ?? "");
+                RebuildClothingChoices();
             }
         }
 
@@ -692,6 +837,20 @@ namespace VRC2BeatSaber.UI
         {
             get => PluginConfig.Instance.FingerGripStrength;
             set { PluginConfig.Instance.FingerGripStrength = value; PluginConfig.Instance.Changed(); }
+        }
+
+        [UIValue("EnableCapacitiveFingerTracking")]
+        public bool EnableCapacitiveFingerTracking
+        {
+            get => PluginConfig.Instance.EnableCapacitiveFingerTracking;
+            set { PluginConfig.Instance.EnableCapacitiveFingerTracking = value; PluginConfig.Instance.Changed(); }
+        }
+
+        [UIValue("CapacitiveInGameplay")]
+        public bool CapacitiveInGameplay
+        {
+            get => PluginConfig.Instance.CapacitiveInGameplay;
+            set { PluginConfig.Instance.CapacitiveInGameplay = value; PluginConfig.Instance.Changed(); }
         }
 
         [UIValue("EnableDynamicArmStretch")]
