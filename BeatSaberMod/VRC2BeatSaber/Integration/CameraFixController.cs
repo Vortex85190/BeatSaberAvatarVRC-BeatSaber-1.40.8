@@ -29,11 +29,13 @@ namespace VRC2BeatSaber.Integration
         private static bool _fpfcTypeResolved;
         private static bool? _hasFpfcCliArg;
 
-        // Reflection cache for Camera2 FPFC bridge (0 overhead when Camera2 is not installed)
+        // Reflection cache for official Camera2 FPFC bridge (verified against official Camera2 0.6.118 & 0.6.119)
         private static bool _cam2RefResolved;
         private static Type _cam2HookFpfcType;
         private static PropertyInfo _cam2IsInFpfcProp;
         private static MethodInfo _cam2SetFpfcActiveMethod;
+        private static PropertyInfo _cam2CustomScreenProp;
+        private static PropertyInfo _cam2LoadedSceneProp;
         private static Type _siraSimpleCamType;
         private static Type _siraCam35Type;
         private static Type _cam2ComponentType;
@@ -41,6 +43,7 @@ namespace VRC2BeatSaber.Integration
         private static FieldInfo _cam2SettingsTypeField;
         private static PropertyInfo _cam2SettingsTypeProp;
         private static float _nextCam2SyncTime;
+        private static bool _weActivatedCamera2Fpfc;
 
         private void OnEnable()
         {
@@ -68,10 +71,7 @@ namespace VRC2BeatSaber.Integration
         private void LateUpdate()
         {
             bool fpfc = IsFpfcActive();
-            if (fpfc)
-            {
-                SyncCamera2FpfcBridge();
-            }
+            SyncCamera2FpfcBridge(fpfc);
 
             var cfg = PluginConfig.Instance;
             if (cfg == null || !cfg.ForceFpfcFov || !fpfc) return;
@@ -165,6 +165,18 @@ namespace VRC2BeatSaber.Integration
                             const BindingFlags iflags = BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance;
                             _cam2SettingsProp = _cam2ComponentType.GetProperty("settings", iflags);
                         }
+                        var camMgrType = asm.GetType("Camera2.Managers.CamManager");
+                        if (camMgrType != null)
+                        {
+                            const BindingFlags sflags = BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static;
+                            _cam2CustomScreenProp = camMgrType.GetProperty("customScreen", sflags);
+                        }
+                        var scenesMgrType = asm.GetType("Camera2.Managers.ScenesManager");
+                        if (scenesMgrType != null)
+                        {
+                            const BindingFlags sflags = BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static;
+                            _cam2LoadedSceneProp = scenesMgrType.GetProperty("loadedScene", sflags);
+                        }
                     }
                     else if (string.Equals(asmName, "SiraUtil", StringComparison.OrdinalIgnoreCase))
                     {
@@ -176,7 +188,7 @@ namespace VRC2BeatSaber.Integration
             catch { /* optional integration */ }
         }
 
-        private static void SyncCamera2FpfcBridge()
+        private static void SyncCamera2FpfcBridge(bool fpfcActive)
         {
             float now = Time.unscaledTime;
             if (now < _nextCam2SyncTime) return;
@@ -187,25 +199,58 @@ namespace VRC2BeatSaber.Integration
 
             try
             {
+                // Wait until official Camera2 has initialized its customScreen so SetFPFCActive -> ActiveSceneChanged actually switches scene!
+                if (_cam2CustomScreenProp != null)
+                {
+                    object screen = _cam2CustomScreenProp.GetValue(null, null);
+                    if (screen == null) return;
+                }
+
+                bool cam2KnowsFpfc = false;
                 if (_cam2IsInFpfcProp != null)
                 {
                     object val = _cam2IsInFpfcProp.GetValue(null, null);
-                    if (val is bool alreadyFpfc && alreadyFpfc)
-                        return;
+                    cam2KnowsFpfc = val is bool b && b;
                 }
+
+                if (!fpfcActive)
+                {
+                    if (_weActivatedCamera2Fpfc && cam2KnowsFpfc)
+                    {
+                        _weActivatedCamera2Fpfc = false;
+                        InvokeSetFpfcActive(null, false);
+                    }
+                    return;
+                }
+
+                // Also resync once if Camera2 was initialized after our first SetFPFCActive call and still has non-FPFC scene loaded
+                bool loadedIsFpfc = true;
+                if (_cam2LoadedSceneProp != null)
+                {
+                    object sc = _cam2LoadedSceneProp.GetValue(null, null);
+                    loadedIsFpfc = sc != null && string.Equals(sc.ToString(), "FPFC", StringComparison.Ordinal);
+                }
+
+                if (cam2KnowsFpfc && loadedIsFpfc)
+                    return;
 
                 Transform fpfcTr = FindActiveFpfcTransform();
                 if (fpfcTr == null) return;
 
-                var parms = _cam2SetFpfcActiveMethod.GetParameters();
-                if (parms.Length == 2)
-                    _cam2SetFpfcActiveMethod.Invoke(null, new object[] { fpfcTr, true });
-                else if (parms.Length == 1)
-                    _cam2SetFpfcActiveMethod.Invoke(null, new object[] { fpfcTr });
-
-                Plugin.Log?.Info($"CameraFix: FPFC synchronisé avec Camera2 sur '{fpfcTr.name}' (empêche le basculement vers Menu/Facecam).");
+                InvokeSetFpfcActive(fpfcTr, true);
+                _weActivatedCamera2Fpfc = true;
+                Plugin.Log?.Info($"CameraFix: FPFC synchronisé avec Camera2 officiel sur '{fpfcTr.name}' (scene=FPFC).");
             }
             catch { /* ignore */ }
+        }
+
+        private static void InvokeSetFpfcActive(Transform tr, bool active)
+        {
+            var parms = _cam2SetFpfcActiveMethod.GetParameters();
+            if (parms.Length == 2)
+                _cam2SetFpfcActiveMethod.Invoke(null, new object[] { tr, active });
+            else if (parms.Length == 1)
+                _cam2SetFpfcActiveMethod.Invoke(null, new object[] { tr });
         }
 
         private static Transform FindActiveFpfcTransform()
