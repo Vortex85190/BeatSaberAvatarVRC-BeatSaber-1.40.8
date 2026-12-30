@@ -1031,12 +1031,14 @@ namespace VRC2BeatSaber.IK
                             }
 
                             float headRatio = (float)headVertCount / weights.Length;
-                            if (headRatio >= 0.65f)
+                            bool isBodyMeshName = lower.Contains("body") || lower.Contains("corps") || lower.Contains("fur") || lower.Contains("skin");
+                            int bodyVertCount = weights.Length - headVertCount;
+                            if (headRatio >= 0.92f && (!isBodyMeshName || bodyVertCount < 64))
                             {
-                                // Mostly head mesh (hair, glasses, eyes, lashes) -> hide entire renderer
+                                // Truly head-only mesh (hair, glasses, eyes, lashes) -> hide entire renderer
                                 AddHiddenRenderer(r);
                             }
-                            else if (headVertCount > 0)
+                            else if (headVertCount > 0 && bodyVertCount > 0)
                             {
                                 // Shared Body mesh -> build headless index-buffer clone (0% head, 0% stretched neck!)
                                 Mesh headless = BuildHeadlessMesh(smr.sharedMesh, dropVert);
@@ -2590,8 +2592,22 @@ namespace VRC2BeatSaber.IK
             byte camKind = GetCameraKindCached(cam);
             if (camKind == 1) return; // VRC2BS_MirrorCamera isolates layer 30 and always renders full head
 
-            bool isVrCam = cam.stereoEnabled || cam == Camera.main;
+            bool isVrCam = cam.stereoEnabled;
+            bool isDesktopMainCam = !cam.stereoEnabled && cam == Camera.main;
             bool isSmoothCam = camKind == 2; // Beat Saber built-in SmoothCamera (when Camera2 is absent)
+
+            if (isDesktopMainCam)
+            {
+                // In FPFC / desktop preview, always render the full avatar (body + head) on Camera.main
+                // regardless of VisibleInVR (which only controls the VR headset view!).
+                if ((cam.cullingMask & AvatarLayerMask) == 0)
+                {
+                    _savedMaskCamera = cam;
+                    _savedCameraCullingMask = cam.cullingMask;
+                    cam.cullingMask |= AvatarLayerMask;
+                }
+                return;
+            }
 
             if (isVrCam)
             {

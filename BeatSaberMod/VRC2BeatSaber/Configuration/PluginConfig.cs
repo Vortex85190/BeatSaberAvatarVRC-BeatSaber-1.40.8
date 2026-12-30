@@ -28,7 +28,7 @@ namespace VRC2BeatSaber.Configuration
         public virtual bool FixTransparentCameras { get; set; } = true;
         public virtual bool ForceFpfcFov { get; set; } = true;
         public virtual float FpfcFov { get; set; } = 90.0f;
-        public virtual bool DisableInFpfc { get; set; } = true;
+        public virtual bool DisableInFpfc { get; set; } = false;
 
         // Scale & Calibration (Auto / Manuel - unified 1-button T-Pose!)
         public virtual string CalibrationMode { get; set; } = "Auto";
